@@ -29,7 +29,7 @@ from ioos_qc.streams import PandasStream
 from ioos_qc.results import CollectedResult, collect_results
 import pandas as pd
 #REMOTE_DEBUG = Variable.get("REMOTE_DEBUG", default=False)
-REMOTE_DEBUG=True
+REMOTE_DEBUG=False
 if REMOTE_DEBUG:
     import pydevd_pycharm
 
