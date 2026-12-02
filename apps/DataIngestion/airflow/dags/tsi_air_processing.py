@@ -4,12 +4,16 @@ import pendulum
 import csv
 import time
 from io import StringIO
+
 from airflow.sdk import dag, task, Variable
 from typing import Dict, Any, List
 from pathlib import Path
+from urllib.parse import urlparse
 import json
 import ijson
 from datetime import datetime, timedelta
+import pytz
+
 from django.db import IntegrityError, transaction
 
 from datautilities.ccrab_api.client import CCRABAuthenticationError, CCRABRestClient
@@ -17,13 +21,15 @@ from datautilities.tsi_api.client import TSIExternalAPIClient, CSV_ACCEPT, JSON_
 
 from packages.django_setup import setup_django, close_django_connections
 from packages.pycharm_debugging import maybe_attach_debugger
+from packages.archiving import zip_directory_relative, add_to_archive_zip
+
 from observationsdatabase.xenia_obs_map import Organization, Platform
 from ioos_qc.config import QcConfig
 from ioos_qc.streams import PandasStream
 from ioos_qc.results import CollectedResult, collect_results
 import pandas as pd
 #REMOTE_DEBUG = Variable.get("REMOTE_DEBUG", default=False)
-REMOTE_DEBUG=False
+REMOTE_DEBUG=True
 if REMOTE_DEBUG:
     import pydevd_pycharm
 
@@ -54,29 +60,35 @@ def tsi_processing():
 
     @task()
     def get_configuration() -> str:
-        config_file_path = None
         try:
-            maybe_attach_debugger()
+
+            #maybe_attach_debugger()
 
             logger.info("Retrieving configuration")
-            base_directory = Path(Variable.get("BASE_PROCESSING_DIRECTORY")) / "tsi" / "config"
+            base_directory = Path(Variable.get("BASE_PROCESSING_DIRECTORY")) / Path(Variable.get("TSI_WORKING_DIRECTORY")) / Path(Variable.get("CONFIGURATION_DIRECTORY"))
+            logger.info(f"Base directory: {base_directory}")
+            #Make sure out destination directory exists.
             base_directory.mkdir(parents=True, exist_ok=True)
             config_file_path = base_directory / "tsi_config.json"
             ccrab_base_url = Variable.get("CCRAB_API_URL", None)
-            ccrab_api = CCRABRestClient(base_url=ccrab_base_url)
+            ccrab_api = CCRABRestClient(base_url=ccrab_base_url,
+                                        verify=get_requests_verify(ccrab_base_url)
+                                        )
             ccrab_user = Variable.get("CCRAB_API_USERNAME", None)
             ccrab_pwd = Variable.get("CCRAB_API_USER_PASSWORD", None)
+            #Get the access token to use for the API calls.
             try:
-                ccrab_api.obtain_token(username=ccrab_user, password=ccrab_pwd)
-            except CCRABAuthenticationError:
-                logger.warning("Unable to authenticate with CCRAB API; registering a token.")
+                ccrab_token = ccrab_api.obtain_token(username=ccrab_user, password=ccrab_pwd)
+            except CCRABAuthenticationError as e:
+                logger.error(
+                    f"Unable to authenticate with CCRAB API. Attempting to create a new token."
+                )
                 ccrab_api.register_user(username=ccrab_user, password=ccrab_pwd)
             organizations_setup = ccrab_api.platform_configuration(data_source='tsi_blue_sky')
-            with config_file_path.open("w") as config_file:
-                json.dump(organizations_setup, config_file)
-        except Exception:
-            logger.exception("Unable to retrieve TSI platform configuration")
-            raise
+            json.dump(organizations_setup, open(config_file_path, "w"))
+        except Exception as e:
+            logger.exception(e)
+            raise e
         return str(config_file_path)
 
     @task()
@@ -92,7 +104,7 @@ def tsi_processing():
         **Outputs:** dict
         """
         base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-        local_path = base_dir / Path(Variable.get("TSI_RAW_DATA_DIRECTORY", "tsi/unprocessed"))
+        local_path = base_dir / Path(Variable.get("TSI_WORKING_DIRECTORY")) / Path(Variable.get("RAW_DATA_DIRECTORY"))
         requested = Variable.get("TSI_PIPELINE_MODE", "auto").lower()
 
         assert requested in ("auto", "local", "rest"), "mode must be 'auto', 'local', or 'rest'"
@@ -110,23 +122,36 @@ def tsi_processing():
 
     def list_local_files(local_directory: str) -> Dict[str, Any]:
         """
-        #### list_local_files task
+        #### list_local_files helper
 
-        Search the local directory for source JSON files and return a run manifest.
+        Search the local_directory for all CSV files in the local directory.
+        Input is the local directory, the output is a list of CSV files in that directory.
 
         **Inputs:** local_directory
         **Outputs:** run manifest
         """
         data_directory = Path(local_directory)
-        local_files = list(data_directory.glob("*.json"))
-        if not local_files:
-            raise FileNotFoundError(f"No JSON files found in {data_directory}")
+        local_csv_list = list(data_directory.glob("*.csv"))
+        if not local_csv_list:
+            raise FileNotFoundError(f"No CSV files found in {data_directory}")
+
+        start_dates = []
+        end_dates = []
+        for file_path in local_csv_list:
+            file_name_parts = file_path.stem.split("-")
+            try:
+                start_dates.append(datetime.strptime(file_name_parts[-2], "%Y%m%dT%H%M%S"))
+                end_dates.append(datetime.strptime(file_name_parts[-1], "%Y%m%dT%H%M%S"))
+            except (IndexError, ValueError) as exc:
+                raise ValueError(
+                    f"Unable to determine the processing interval from local file name: {file_path.name}"
+                ) from exc
 
         return {
             "source": "local",
-            "saved_data_files": [str(file_path) for file_path in local_files],
-            "start_timestamp": min(file_path.stat().st_mtime for file_path in local_files),
-            "end_timestamp": max(file_path.stat().st_mtime for file_path in local_files),
+            "saved_data_files": [str(file_path) for file_path in local_csv_list],
+            "start_timestamp": min(start_dates).timestamp(),
+            "end_timestamp": max(end_dates).timestamp(),
         }
 
     def fetch_data_task(config_file_name: Path) -> Dict[str, Any]:
@@ -137,40 +162,69 @@ def tsi_processing():
         **Inputs:** config
         **Outputs:** list[]
         """
-        configuration_data = json.load(open(config_file_name))
-        org_list = []
-        #Build our org and platform objects.
-        for organization in configuration_data['organizations']:
-            org_list.append(Organization().from_dict(organization))
+        platform_query_times = {}
+        saved_data_files = []
+        try:
+            start_time = time.perf_counter()
+            logger.info(f"Starting fetch_data_task with config file: {config_file_name}")
 
-        base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-        data_directory = base_directory / Variable.get("TSI_RAW_DATA_DIRECTORY", "tsi/unprocessed")
-        if data_directory is not None:
+            setup_django()
+            from platforms_app.models import Multi_obs
+
+            configuration_data = json.load(open(config_file_name))
+            org_list = []
+            #Build our org and platform objects.
+            for organization in configuration_data['organizations']:
+                org_list.append(Organization().from_dict(organization))
+
+            base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
+            data_directory = base_dir / Path(Variable.get("TSI_WORKING_DIRECTORY")) / Path(Variable.get("RAW_DATA_DIRECTORY"))
             data_directory = Path(data_directory)
             data_directory.mkdir(parents=True, exist_ok=True)
 
-        last_retrieved_record_date = Variable.get("last_retrieved_record_date", "1900-01-01 00:00:00")
-        tsi_base_url = Variable.get("TSI_API_BASE_URL", None)
-        tsi_client_id = Variable.get('TSI_API_CLIENT_ID', None)
-        tsi_api_secret = Variable.get('TSI_API_SECRET', None)
-        tsi_api = TSIExternalAPIClient(base_url=tsi_base_url,
-                                       client_id=tsi_client_id,
-                                       client_secret=tsi_api_secret
-                                       )
+            last_retrieved_record_date = Variable.get("last_retrieved_record_date", "1900-01-01 00:00:00")
+            tsi_base_url = Variable.get("TSI_API_BASE_URL", None)
+            tsi_client_id = Variable.get('TSI_API_CLIENT_ID', None)
+            tsi_api_secret = Variable.get('TSI_API_SECRET', None)
+            tsi_api = TSIExternalAPIClient(base_url=tsi_base_url,
+                                           client_id=tsi_client_id,
+                                           client_secret=tsi_api_secret
+                                           )
+            platform_count = 0
 
-        saved_data_files = []
+            end_date = datetime.now()
+            end_date = pytz.utc.localize(end_date)
+            start_date = end_date - timedelta(hours=1)
 
-        try:
             for organization in org_list:
                 platform_handles = organization.list_platform_handles()
-                #organization = configuration_data['organizations'][organization_id]
-                #platform_handles = [platform['platform_handle'] for platform in organization['platforms']]
+                platform_count += len(platform_handles)
                 for platform_handle in platform_handles:
                     platform = organization.get_platform(platform_handle)
                     external_indentifier = platform.properties['external_identifier']
-                    end_date = datetime.now()
-                    start_date = end_date - timedelta(hours=1)
+                    #Let's get the latest date in the database then build our start/end dates for query from there.
+                    latest_m_date = (
+                        Multi_obs.objects
+                        .filter(
+                            platform_handle=platform_handle,
+                            m_date__isnull=False,
+                        )
+                        .order_by("-m_date")
+                        .values_list("m_date", flat=True)
+                        .first()
+                    )
+                    if latest_m_date is not None:
+                        #Add a minute so we don't get the same record twice.'
+                        start_date = latest_m_date + timedelta(minutes=1)
+                        #If the delta between start and end is more than 30 days, cut it to 30 days.
+                        if (end_date - start_date) > timedelta(days=30):
+                            start_date = end_date - timedelta(days=30)
+                            logger.warning(f"Latest Date: {latest_m_date} great than 30 days. Cutting start date to {start_date} for platform {platform_handle}")
+
                     try:
+                        logger.info(f"Getting sensor data for sensor_index {external_indentifier} Start: {start_date}"
+                                    f" End: {end_date} Fields: {FLAT_TELEMETRY_FIELDS}")
+
                         results = tsi_api.get_flat_telemetry(device_id=external_indentifier,
                                               start_date=start_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                               end_date=end_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -194,9 +248,9 @@ def tsi_processing():
                     except Exception as e:
                         logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
                         logger.exception(e)
-        except Exception:
-            logger.exception("Unable to retrieve TSI telemetry")
-            raise
+        except Exception as e:
+            logger.exception(e)
+            raise e
 
         except Exception as e:
             close_django_connections()
@@ -209,12 +263,13 @@ def tsi_processing():
             "end_timestamp": end_date.timestamp(),
             "saved_data_files": saved_data_files,
         }
-
+        return return_data
     @task(multiple_outputs=True)
     def acquire_data(config_file_name: str, run_config: Dict[str, str]) -> Dict[str, Any]:
-        """Acquire files and return the same manifest for local and REST modes."""
+        """Acquire input files and return one manifest for either supported mode."""
         if run_config["mode"] == "local":
             return list_local_files(run_config["directory_to_process"])
+
         return fetch_data_task(Path(config_file_name))
 
     @task()
@@ -226,51 +281,59 @@ def tsi_processing():
         **Inputs:** config, uncorrected_data_files
         **Outputs:** list[]
         """
-        configuration_data = json.load(open(config_file_name))
-
-        base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-        header_corrected_directory = base_directory / Variable.get("TSI_HEADER_CORRECTED_DIRECTORY", 'tsi/header_corrected')
         corrected_file_list = []
-        #Let's make sure the directory exists.
-        header_corrected_directory.mkdir(parents=True, exist_ok=True)
 
-        configuration_data = json.load(open(config_file_name))
-        org_list = []
-        #Build our org and platform objects.
-        for organization in configuration_data['organizations']:
-            org_list.append(Organization().from_dict(organization))
+        try:
+            start_time = time.perf_counter()
+            logger.info(f"Starting normalize_headers_task with config file: {config_file_name}")
 
-        #The file names are platform_handle-device_id-start_date-end_date.csv
-        for data_file in uncorrected_data_files:
-            file_path = Path(data_file)
-            file_name_parts = file_path.stem.split("-")
-            # The platform handle format we need is <org>.<platform name>.<platform type>. When
-            # we create the filename, we replace the "." with "_" to avoid any OS/Filesystem issues.
-            file_platform_handle = file_name_parts[0].replace("_", ".")
-            for organization in org_list:
-                logger.info(
-                    f"Check for platform: {file_platform_handle} in organization: {organization.short_name}")
-                platform_nfo = organization.get_platform(file_platform_handle)
-                if platform_nfo is None:
-                    logger.error(f"Platform {file_platform_handle} not found in list.")
-                else:
-                    break
-            corrected_file = header_corrected_directory / f"{file_path.stem}-corrected.csv"
-            logger.info(f"Reading source file: {data_file} Writing corrected file: {corrected_file}")
-            try:
-                with open(data_file, "r") as file_obj:
-                    with open(corrected_file, "w") as corrected_file_obj:
-                        csv_writer = csv.writer(corrected_file_obj)
+            configuration_data = json.load(open(config_file_name))
 
-                        for row, rows in enumerate(ijson.items(file_obj, 'item')):
-                            if row == 0:
-                                corrected_header = normalize_header(rows, platform_nfo)
-                                csv_writer.writerow(corrected_header)
-                            out_row = [rows[key] for key in rows.keys()]
-                            csv_writer.writerow(out_row)
-                    corrected_file_list.append(str(corrected_file))
-            except Exception as e:
-                logger.exception(e)
+            base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
+            header_corrected_directory = base_directory / Path(Variable.get("TSI_WORKING_DIRECTORY")) / Path(Variable.get("NORMALIZED_HEADER_DIRECTORY"))
+            corrected_file_list = []
+            #Let's make sure the directory exists.
+            header_corrected_directory.mkdir(parents=True, exist_ok=True)
+
+            org_list = []
+            #Build our org and platform objects.
+            for organization in configuration_data['organizations']:
+                org_list.append(Organization().from_dict(organization))
+
+            #The file names are platform_handle-device_id-start_date-end_date.csv
+            for data_file in uncorrected_data_files:
+                file_path = Path(data_file)
+                file_name_parts = file_path.stem.split("-")
+                # The platform handle format we need is <org>.<platform name>.<platform type>. When
+                # we create the filename, we replace the "." with "_" to avoid any OS/Filesystem issues.
+                file_platform_handle = file_name_parts[0].replace("_", ".")
+                for organization in org_list:
+                    logger.info(
+                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}")
+                    platform_nfo = organization.get_platform(file_platform_handle)
+                    if platform_nfo is None:
+                        logger.error(f"Platform {file_platform_handle} not found in list.")
+                    else:
+                        break
+                corrected_file = header_corrected_directory / f"{file_path.stem}-corrected.csv"
+                logger.info(f"Reading source file: {data_file} Writing corrected file: {corrected_file}")
+                try:
+                    with open(data_file, "r") as file_obj:
+                        with open(corrected_file, "w") as corrected_file_obj:
+                            csv_writer = csv.writer(corrected_file_obj)
+
+                            for row, rows in enumerate(ijson.items(file_obj, 'item')):
+                                if row == 0:
+                                    corrected_header = normalize_header(rows, platform_nfo)
+                                    csv_writer.writerow(corrected_header)
+                                out_row = [rows[key] for key in rows.keys()]
+                                csv_writer.writerow(out_row)
+                        corrected_file_list.append(str(corrected_file))
+                except Exception as e:
+                    logger.exception(e)
+        except Exception as e:
+            logger.exception(e)
+            raise e
         return corrected_file_list
 
     @task()
@@ -446,6 +509,29 @@ def tsi_processing():
         finally:
             close_django_connections()
 
+    @task()
+    def archive_task(config_file_name: Path) :
+        try:
+            archive_directory = Path(Variable.get("ARCHIVE_DIRECTORY", default="./")) / Variable.get("TSI_WORKING_DIRECTORY", default="purple_air")
+            #Make sure the directory exists.
+            archive_directory.mkdir(parents=True, exist_ok=True)
+
+            base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./")) / Path(Variable.get("TSI_WORKING_DIRECTORY"))
+
+            archive_time = datetime.now()
+            zipped_file = archive_directory / f"{archive_time.strftime('%Y%m%d_%H%M%S')}.zip"
+            zip_directory_relative(base_dir, zipped_file, True)
+            destination_archive_zip = archive_directory / f"{archive_time.strftime('%Y-%m-%d')}.zip"
+            add_to_archive_zip(zipped_file, destination_archive_zip)
+            logger.info(f"Finished archiving files in {zipped_file}")
+
+
+            logger.info(f"Completed archiving data files.")
+        except Exception as e:
+            logger.exception(e)
+            raise e
+        return
+
     def load_config_file(configuration_file: Path) -> List[Any]:
         configuration_data = json.load(open(configuration_file))
         organizations_setup = []
@@ -471,6 +557,25 @@ def tsi_processing():
                     corrected_header.append(column)
         return corrected_header
 
+    def get_requests_verify(ccrab_url):
+        value = os.getenv("CCRAB_API_VERIFY")
+        if value is None or value.strip() == "":
+            parsed_url = urlparse(ccrab_url)
+            if parsed_url.scheme == "https" and parsed_url.hostname in {
+                "localhost",
+                "127.0.0.1",
+                "::1",
+            }:
+                return False
+            return True
+
+        normalized = value.strip().lower()
+        if normalized in {"0", "false", "no", "off"}:
+            return False
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        return value
+
 
     configuration_file_path = get_configuration()
 
@@ -483,6 +588,10 @@ def tsi_processing():
     normalized_header_data_files = normalize_headers_task(configuration_file_path, csv_files_to_process)
 
     #qaqcd_data = qaqc_task(CONFIG, normalized_header_data_files)
-    save_to_database_task(configuration_file_path, normalized_header_data_files)
+    save_to_database = save_to_database_task(configuration_file_path, normalized_header_data_files)
+
+    archive = archive_task(configuration_file_path)
+
+    configuration_file_path >> run_manifest >> save_to_database >> archive
 
 tsi_processing()
