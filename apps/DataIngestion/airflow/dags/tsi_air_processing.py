@@ -4,7 +4,7 @@ import pendulum
 import csv
 import time
 
-from airflow.sdk import dag, task, Variable
+from airflow.sdk import dag, task, Variable, get_current_context
 from airflow.providers.smtp.notifications.smtp import send_smtp_notification
 from typing import Dict, Any
 from pathlib import Path
@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 import json
 import ijson
 from datetime import datetime, timedelta
+from html import escape
 import pytz
 
 from django.db import transaction
@@ -251,22 +252,22 @@ def tsi_processing():
                                        date_time_field="timestamp",
                                        gap_threshold="15 minutes",
                                        sort_df=False)
-                            if not gaps.empty:
-                                msg = f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}"
-                                logger.warning(msg)
-                                send_smtp_notification(
-                                    from_email="terrashoredata@gmail.com", to="ChiefDan@gmail.com",
-                                    subject="Failed: {{ ti.task_id }}", html_content=msg
-                                )
-
+                            if gaps.empty:
+                                logger.info("No gaps found for platform %s in %s", platform_handle, output_file)
                             else:
-                                msg = f"No gaps found for platform: {platform_handle} File: {output_file}"
-                                logger.info(msg)
-                                send_smtp_notification(
-                                    from_email="terrashoredata@gmail.com", to="ChiefDan@gmail.com",
-                                    subject="Failed: {{ ti.task_id }}", html_content=msg
+                                msg = (
+                                    f"Data gaps over 15 minutes for platform {platform_handle}\n"
+                                    f"File: {output_file}\n"
+                                    f"{gaps.to_string(index=False)}"
                                 )
-
+                                logger.warning(msg)
+                                notifier = send_smtp_notification(
+                                    from_email="terrashoredata@gmail.com",
+                                    to="ChiefDan@gmail.com",
+                                    subject=f"TSI data gap detected for {platform_handle}",
+                                    html_content=f"<pre>{escape(msg)}</pre>",
+                                )
+                                notifier(get_current_context())
 
                     except Exception as e:
                         logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
