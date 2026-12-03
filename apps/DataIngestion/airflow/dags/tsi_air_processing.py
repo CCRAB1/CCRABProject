@@ -342,17 +342,25 @@ def tsi_processing():
                 corrected_file = header_corrected_directory / f"{file_path.stem}-corrected.csv"
                 logger.info(f"Reading source file: {data_file} Writing corrected file: {corrected_file}")
                 try:
-                    with open(data_file, "r") as file_obj:
-                        with open(corrected_file, "w") as corrected_file_obj:
-                            csv_writer = csv.writer(corrected_file_obj)
+                    with open(data_file, "rb") as file_obj:
+                        # Collect fields in first-seen order. A sensor may first appear mid-file.
+                        source_columns = {}
+                        for record in ijson.items(file_obj, "item"):
+                            for column in record:
+                                source_columns[column] = None
 
-                            for row, rows in enumerate(ijson.items(file_obj, 'item')):
-                                if row == 0:
-                                    corrected_header = normalize_header(rows, platform_nfo)
-                                    csv_writer.writerow(corrected_header)
-                                out_row = [rows[key] for key in rows.keys()]
-                                csv_writer.writerow(out_row)
-                        corrected_file_list.append(str(corrected_file))
+                        file_obj.seek(0)
+                        with open(corrected_file, "w", newline="") as corrected_file_obj:
+                            csv_writer = csv.writer(corrected_file_obj)
+                            if source_columns:
+                                csv_writer.writerow(normalize_header(source_columns, platform_nfo))
+
+                            for record in ijson.items(file_obj, "item"):
+                                values = []
+                                for column in source_columns:
+                                    values.append(record.get(column))
+                                csv_writer.writerow(values)
+                    corrected_file_list.append(str(corrected_file))
                 except Exception as e:
                     logger.exception(e)
         except Exception as e:
