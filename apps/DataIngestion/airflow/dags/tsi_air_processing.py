@@ -124,20 +124,19 @@ def tsi_processing():
         """
         #### list_local_files helper
 
-        Search the local_directory for all CSV files in the local directory.
-        Input is the local directory, the output is a list of CSV files in that directory.
+        Build a run manifest from raw TSI JSON files in the local directory.
 
         **Inputs:** local_directory
         **Outputs:** run manifest
         """
         data_directory = Path(local_directory)
-        local_csv_list = list(data_directory.glob("*.csv"))
-        if not local_csv_list:
-            raise FileNotFoundError(f"No CSV files found in {data_directory}")
+        local_json_files = sorted(data_directory.glob("*.json"))
+        if not local_json_files:
+            raise FileNotFoundError(f"No JSON files found in {data_directory}")
 
         start_dates = []
         end_dates = []
-        for file_path in local_csv_list:
+        for file_path in local_json_files:
             file_name_parts = file_path.stem.split("-")
             try:
                 start_dates.append(datetime.strptime(file_name_parts[-2], "%Y%m%dT%H%M%S"))
@@ -149,7 +148,7 @@ def tsi_processing():
 
         return {
             "source": "local",
-            "saved_data_files": [str(file_path) for file_path in local_csv_list],
+            "saved_data_files": [str(file_path) for file_path in local_json_files],
             "start_timestamp": min(start_dates).timestamp(),
             "end_timestamp": max(end_dates).timestamp(),
         }
