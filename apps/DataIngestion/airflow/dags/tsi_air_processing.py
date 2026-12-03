@@ -5,6 +5,7 @@ import csv
 import time
 
 from airflow.sdk import dag, task, Variable
+from airflow.providers.smtp.notifications.smtp import send_smtp_notification
 from typing import Dict, Any
 from pathlib import Path
 from urllib.parse import urlparse
@@ -28,7 +29,7 @@ from ioos_qc.streams import PandasStream
 from ioos_qc.results import CollectedResult, collect_results
 import pandas as pd
 #REMOTE_DEBUG = Variable.get("REMOTE_DEBUG", default=False)
-REMOTE_DEBUG=True
+REMOTE_DEBUG=False
 if REMOTE_DEBUG:
     import pydevd_pycharm
 
@@ -240,6 +241,11 @@ def tsi_processing():
                                 saved_data_files.append(str(output_file))
                                 logger.info(f"Finished writing to {output_file}")
 
+                        except Exception as e:
+                            logger.error(f"Error writing to {output_file}")
+                            logger.exception(e)
+                            raise e
+                        else:
                             #Now let's check if the data has any gaps.
                             platform_file_df = pd.read_json(output_file)
                             gaps = data_gap_check(data_frame=platform_file_df,
@@ -247,15 +253,22 @@ def tsi_processing():
                                        gap_threshold="15 minutes",
                                        sort_df=False)
                             if not gaps.empty:
-                                logger.warning(f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}")
+                                msg = f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}"
+                                logger.warning(msg)
+                                send_smtp_notification(
+                                    from_email="terrashoredata@gmail.com", to="ChiefDan@gmail.com",
+                                    subject="Failed: {{ ti.task_id }}", html_content=msg
+                                )
+
                             else:
-                                logger.info(f"No gaps found for platform: {platform_handle} File: {output_file}")
+                                msg = f"No gaps found for platform: {platform_handle} File: {output_file}"
+                                logger.info(msg)
+                                send_smtp_notification(
+                                    from_email="terrashoredata@gmail.com", to="ChiefDan@gmail.com",
+                                    subject="Failed: {{ ti.task_id }}", html_content=msg
+                                )
 
 
-                        except Exception as e:
-                            logger.error(f"Error writing to {output_file}")
-                            logger.exception(e)
-                            raise e
                     except Exception as e:
                         logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
                         logger.exception(e)

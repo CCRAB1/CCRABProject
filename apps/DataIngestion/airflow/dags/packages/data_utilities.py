@@ -70,3 +70,4 @@ def data_gap_check(data_frame: pd.DataFrame, date_time_field: str, gap_threshold
     except Exception as e:
         raise e
     return gaps
+
