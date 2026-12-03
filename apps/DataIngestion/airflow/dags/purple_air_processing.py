@@ -3,7 +3,6 @@ import logging
 import pendulum
 import csv
 import time
-from io import StringIO
 from airflow.sdk import dag, task, Variable
 from typing import Dict, Any, List
 from pathlib import Path
@@ -12,13 +11,14 @@ from urllib.parse import urlparse
 from math import floor as math_floor
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, timedelta
 import pytz
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from datautilities.purple_air_api.PurpleAPIWrapper import (
     PurpleAirClient,
 )
 from datautilities.epa.epa_calculations import apply_epa_correction, calculate_aqi
+from packages.data_utilities import data_gap_check, load_config_file
 from packages.django_setup import setup_django, close_django_connections
 from datautilities.ccrab_api.client import CCRABRestClient, CCRABAuthenticationError
 from observationsdatabase.xenia_obs_map import Organization, Platform
@@ -261,6 +261,15 @@ def purple_air_processing():
                             #Let's check if we have a gap in the data/times. The data returned is not ordered
                             #so we load it up in a dataframe.
                             platform_file_df = pd.read_csv(output_file)
+                            gaps = data_gap_check(data_frame=platform_file_df,
+                                           date_time_field="time_stamp",
+                                           gap_threshold="3 minutes",
+                                           sort_df=True)
+                            if not gaps.empty:
+                                logger.warning(f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}")
+                            else:
+                                logger.info(f"No gaps found for platform: {platform_handle} File: {output_file}")
+                            '''
                             # The files aren't sorted by date/time from the API. We'll do that here.
                             platform_file_df["time_stamp"] = pd.to_datetime(
                                 platform_file_df["time_stamp"],
@@ -278,6 +287,7 @@ def purple_air_processing():
                                 logger.warning(f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}")
                             else:
                                 logger.info(f"No gaps found for platform: {platform_handle} File: {output_file}")
+                            '''
                         except Exception as e:
                             logger.error(f"Failed to write file: {output_file}")
 
@@ -1069,14 +1079,6 @@ def purple_air_processing():
             return True
         return value
 
-    def load_config_file(configuration_file: Path) -> List[Any]:
-        configuration_data = json.load(open(configuration_file))
-        organizations_setup = []
-        # Build our org and platform objects.
-        for organization in configuration_data['organizations']:
-            organizations_setup.append(Organization().from_dict(organization))
-
-        return organizations_setup
 
     def round_down_dt(dt, round_to):
         delta = timedelta(minutes=round_to)

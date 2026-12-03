@@ -3,10 +3,9 @@ import logging
 import pendulum
 import csv
 import time
-from io import StringIO
 
 from airflow.sdk import dag, task, Variable
-from typing import Dict, Any, List
+from typing import Dict, Any
 from pathlib import Path
 from urllib.parse import urlparse
 import json
@@ -14,13 +13,13 @@ import ijson
 from datetime import datetime, timedelta
 import pytz
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 
 from datautilities.ccrab_api.client import CCRABAuthenticationError, CCRABRestClient
 from datautilities.tsi_api.client import TSIExternalAPIClient, CSV_ACCEPT, JSON_ACCEPT, FLAT_TELEMETRY_FIELDS
 
+from packages.data_utilities import data_gap_check, load_config_file
 from packages.django_setup import setup_django, close_django_connections
-from packages.pycharm_debugging import maybe_attach_debugger
 from packages.archiving import zip_directory_relative, add_to_archive_zip
 
 from observationsdatabase.xenia_obs_map import Organization, Platform
@@ -29,7 +28,7 @@ from ioos_qc.streams import PandasStream
 from ioos_qc.results import CollectedResult, collect_results
 import pandas as pd
 #REMOTE_DEBUG = Variable.get("REMOTE_DEBUG", default=False)
-REMOTE_DEBUG=False
+REMOTE_DEBUG=True
 if REMOTE_DEBUG:
     import pydevd_pycharm
 
@@ -240,6 +239,18 @@ def tsi_processing():
                                 json.dump(results, out_file_obj)
                                 saved_data_files.append(str(output_file))
                                 logger.info(f"Finished writing to {output_file}")
+
+                            #Now let's check if the data has any gaps.
+                            platform_file_df = pd.read_json(output_file)
+                            gaps = data_gap_check(data_frame=platform_file_df,
+                                       date_time_field="timestamp",
+                                       gap_threshold="15 minutes",
+                                       sort_df=False)
+                            if not gaps.empty:
+                                logger.warning(f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}")
+                            else:
+                                logger.info(f"No gaps found for platform: {platform_handle} File: {output_file}")
+
 
                         except Exception as e:
                             logger.error(f"Error writing to {output_file}")
@@ -531,15 +542,6 @@ def tsi_processing():
             logger.exception(e)
             raise e
         return
-
-    def load_config_file(configuration_file: Path) -> List[Any]:
-        configuration_data = json.load(open(configuration_file))
-        organizations_setup = []
-        # Build our org and platform objects.
-        for organization in configuration_data['organizations']:
-            organizations_setup.append(Organization().from_dict(organization))
-
-        return organizations_setup
 
     def normalize_header(row: {}, platform_nfo: Platform) -> []:
         corrected_header = []
