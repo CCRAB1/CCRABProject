@@ -540,7 +540,7 @@ def tsi_processing():
                                         f"Prepared {row_ndx} CSV rows from {file} in {time.perf_counter() - file_start_time}",
                                     )
 
-                            flush_pending_records()
+                        flush_pending_records()
                         if invalid_value_count:
                             failures.append(f"{file_path.name}: skipped {invalid_value_count} non-numeric readings")
                         if attempted_records:
