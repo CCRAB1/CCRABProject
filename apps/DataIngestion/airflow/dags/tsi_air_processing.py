@@ -140,8 +140,10 @@ def tsi_processing():
         for file_path in local_json_files:
             file_name_parts = file_path.stem.split("-")
             try:
-                start_dates.append(datetime.strptime(file_name_parts[-2], "%Y%m%dT%H%M%S"))
-                end_dates.append(datetime.strptime(file_name_parts[-1], "%Y%m%dT%H%M%S"))
+                start = datetime.strptime(file_name_parts[-2], "%Y%m%dT%H%M%S")
+                end = datetime.strptime(file_name_parts[-1], "%Y%m%dT%H%M%S")
+                start_dates.append(pytz.utc.localize(start))
+                end_dates.append(pytz.utc.localize(end))
             except (IndexError, ValueError) as exc:
                 raise ValueError(
                     f"Unable to determine the processing interval from local file name: {file_path.name}"
@@ -193,8 +195,7 @@ def tsi_processing():
                                            )
             platform_count = 0
 
-            end_date = datetime.now()
-            end_date = pytz.utc.localize(end_date)
+            end_date = datetime.now(pytz.utc)
             default_start_date = end_date - timedelta(hours=1)
 
             for organization in org_list:
@@ -217,7 +218,7 @@ def tsi_processing():
                     start_date = default_start_date
                     if latest_m_date is not None:
                         #Add a minute so we don't get the same record twice.'
-                        start_date = latest_m_date + timedelta(minutes=1)
+                        start_date = latest_m_date.astimezone(pytz.utc) + timedelta(minutes=1)
                         #If the delta between start and end is more than 30 days, cut it to 30 days.
                         if (end_date - start_date) > timedelta(days=30):
                             start_date = end_date - timedelta(days=30)
