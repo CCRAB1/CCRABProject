@@ -20,7 +20,7 @@ from django.db import transaction
 from datautilities.ccrab_api.client import CCRABAuthenticationError, CCRABRestClient
 from datautilities.tsi_api.client import TSIExternalAPIClient, CSV_ACCEPT, JSON_ACCEPT, FLAT_TELEMETRY_FIELDS
 
-from packages.data_utilities import data_gap_check, load_config_file
+from packages.data_utilities import data_gap_check, load_config_file, notify_processing_failures
 from packages.django_setup import setup_django, close_django_connections
 from packages.archiving import zip_directory_relative, add_to_archive_zip
 
@@ -164,6 +164,7 @@ def tsi_processing():
         """
         platform_query_times = {}
         saved_data_files = []
+        failures = []
         try:
             start_time = time.perf_counter()
             logger.info(f"Starting fetch_data_task with config file: {config_file_name}")
@@ -221,6 +222,7 @@ def tsi_processing():
                             start_date = end_date - timedelta(days=30)
                             logger.warning(f"Latest Date: {latest_m_date} great than 30 days. Cutting start date to {start_date} for platform {platform_handle}")
 
+                    operation = "telemetry download"
                     try:
                         logger.info(f"Getting sensor data for sensor_index {external_indentifier} Start: {start_date}"
                                     f" End: {end_date} Fields: {FLAT_TELEMETRY_FIELDS}")
@@ -229,6 +231,7 @@ def tsi_processing():
                                               start_date=start_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                               end_date=end_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                               telem=FLAT_TELEMETRY_FIELDS)
+                        operation = "raw file write"
                         file_platform_handle = platform_handle.replace(".", "_")
                         output_file = data_directory / (f"{file_platform_handle}-{external_indentifier}-"
                                                               f"{start_date.strftime('%Y%m%dT%H%M%S')}-"
@@ -247,6 +250,9 @@ def tsi_processing():
                             raise e
                         else:
                             #Now let's check if the data has any gaps.
+                            if results == []:
+                                continue
+                            operation = "gap check"
                             platform_file_df = pd.read_json(output_file)
                             gaps = data_gap_check(data_frame=platform_file_df,
                                        date_time_field="timestamp",
@@ -261,17 +267,19 @@ def tsi_processing():
                                     f"{gaps.to_string(index=False)}"
                                 )
                                 logger.warning(msg)
+                                operation = "gap notification"
                                 notifier = send_smtp_notification(
                                     from_email="terrashoredata@gmail.com",
-                                    to="ChiefDan@gmail.com",
+                                    to=default_args["email"],
                                     subject=f"TSI data gap detected for {platform_handle}",
                                     html_content=f"<pre>{escape(msg)}</pre>",
                                 )
                                 notifier(get_current_context())
 
                     except Exception as e:
-                        logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
-                        logger.exception(e)
+                        logger.exception("TSI %s failed for %s (%s)", operation, platform_handle, external_indentifier)
+                        failures.append(f"{platform_handle}: {operation} failed ({type(e).__name__})")
+            notify_processing_failures("acquisition", failures)
         except Exception as e:
             logger.exception(e)
             raise e
@@ -306,6 +314,7 @@ def tsi_processing():
         **Outputs:** list[]
         """
         corrected_file_list = []
+        failures = []
 
         try:
             start_time = time.perf_counter()
@@ -363,6 +372,8 @@ def tsi_processing():
                     corrected_file_list.append(str(corrected_file))
                 except Exception as e:
                     logger.exception(e)
+                    failures.append(f"{file_path.name}: {type(e).__name__}")
+            notify_processing_failures("header normalization", failures)
         except Exception as e:
             logger.exception(e)
             raise e
@@ -445,6 +456,7 @@ def tsi_processing():
             organizations_setup = load_config_file(config_file_name)
 
             batch_size = max(1, int(CHUNK_SIZE))
+            failures = []
 
             for file in file_list:
                 logger.info(f"Processing file: {file} into the database")
@@ -499,6 +511,8 @@ def tsi_processing():
                                     raw_value = row[column_name]
                                     val = float(raw_value)
                                 except (ValueError, TypeError) as e:
+                                    if raw_value not in ("", None):
+                                        invalid_value_count += 1
                                     logger.error(f"Unable to process row: {row}({row_ndx}) Value: {row[column_name]}")
                                     logger.exception(e)
 
@@ -524,6 +538,8 @@ def tsi_processing():
                                     )
 
                             flush_pending_records()
+                        if invalid_value_count:
+                            failures.append(f"{file_path.name}: skipped {invalid_value_count} non-numeric readings")
                         if attempted_records:
                             logger.info(
                                 f"Finished {file}: attempted {attempted_records} observations; invalid values {invalid_value_count}; "
@@ -535,6 +551,8 @@ def tsi_processing():
                             )
                 else:
                     logger.error(f"Platform {file_platform_handle} not found in list.")
+                    failures.append(f"{file_path.name}: unknown platform {file_platform_handle}")
+            notify_processing_failures("database saving", failures)
         except Exception as e:
             close_django_connections()
             raise e
