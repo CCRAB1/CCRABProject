@@ -162,7 +162,7 @@ def tsi_processing():
         **Inputs:** config
         **Outputs:** list[]
         """
-        platform_query_times = {}
+        saved_start_dates = []
         saved_data_files = []
         failures = []
         try:
@@ -195,7 +195,7 @@ def tsi_processing():
 
             end_date = datetime.now()
             end_date = pytz.utc.localize(end_date)
-            start_date = end_date - timedelta(hours=1)
+            default_start_date = end_date - timedelta(hours=1)
 
             for organization in org_list:
                 platform_handles = organization.list_platform_handles()
@@ -214,6 +214,7 @@ def tsi_processing():
                         .values_list("m_date", flat=True)
                         .first()
                     )
+                    start_date = default_start_date
                     if latest_m_date is not None:
                         #Add a minute so we don't get the same record twice.'
                         start_date = latest_m_date + timedelta(minutes=1)
@@ -241,8 +242,9 @@ def tsi_processing():
                             with open(output_file, "w") as out_file_obj:
                                 #out_file_obj.write(results)
                                 json.dump(results, out_file_obj)
-                                saved_data_files.append(str(output_file))
-                                logger.info(f"Finished writing to {output_file}")
+                            saved_data_files.append(str(output_file))
+                            saved_start_dates.append(start_date)
+                            logger.info(f"Finished writing to {output_file}")
 
                         except Exception as e:
                             logger.error(f"Error writing to {output_file}")
@@ -291,7 +293,7 @@ def tsi_processing():
             close_django_connections()
         return_data = {
             "source": "rest",
-            "start_timestamp": start_date.timestamp(),
+            "start_timestamp": min(saved_start_dates, default=default_start_date).timestamp(),
             "end_timestamp": end_date.timestamp(),
             "saved_data_files": saved_data_files,
         }
