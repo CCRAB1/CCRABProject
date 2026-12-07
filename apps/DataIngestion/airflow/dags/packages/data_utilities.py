@@ -1,6 +1,7 @@
 import pandas as pd
 from pathlib import Path
 import json
+import logging
 from typing import Dict, Any, List
 from observationsdatabase.xenia_obs_map import Organization, Platform
 
@@ -70,4 +71,32 @@ def data_gap_check(data_frame: pd.DataFrame, date_time_field: str, gap_threshold
     except Exception as e:
         raise e
     return gaps
+
+
+def notify_processing_failures(stage: str, failures: list[str]) -> None:
+    """Email the current DAG's configured recipients one summary for a stage with failures."""
+    if not failures:
+        return
+
+    try:
+        from airflow.sdk import get_current_context
+        from airflow.providers.smtp.notifications.smtp import send_smtp_notification
+
+        context = get_current_context()
+        dag = context["dag"]
+        details = "\n".join(failures)
+        message = (
+            f"{dag.dag_id} encountered errors during {stage}.\n"
+            f"Run: {context['run_id']}\n\n{details}\n\n"
+            "See the Airflow task log for the full errors."
+        )
+        notifier = send_smtp_notification(
+            from_email="terrashoredata@gmail.com",
+            to=dag.default_args["email"],
+            subject="{{ dag.dag_id }} processing errors during {{ failure_stage }}",
+            html_content="<pre>{{ failure_message | e }}</pre>",
+        )
+        notifier({**context, "failure_stage": stage, "failure_message": message})
+    except Exception:
+        logging.getLogger(__name__).exception("Could not send the %s failure email", stage)
 
