@@ -484,41 +484,33 @@ def tsi_processing():
                         pending_records = []
                         attempted_records = 0
                         invalid_value_count = 0
+                        blank_value_count = 0
 
-                        logged_missed_observations = set()
-                        #Build a list of the observations that should be in the file.
-                        active_observations = [
-                            (f"{obs.target_obs}_{obs.s_order}", obs)
-                            for obs in platform_nfo.obs_map
-                            if obs.target_active == 1
-                        ]
+                        header_columns = set(csv_reader.fieldnames or ())
+                        missing_columns = set()
+                        active_observations = []
+                        for obs in platform_nfo.obs_map:
+                            if obs.target_active == 1:
+                                column_name = f"{obs.target_obs}_{obs.s_order}"
+                                if column_name in header_columns:
+                                    active_observations.append((column_name, obs))
+                                else:
+                                    missing_columns.add(column_name)
                         for row_ndx, row in enumerate(csv_reader):
                             m_date = row["m_date"]
 
                             for column_name, obs_info in active_observations:
-                                if column_name not in row:
-                                    if column_name not in logged_missed_observations:
-                                        '''
-                                        logger.warning(
-                                            "Column %s not found in row %s of %s",
-                                            column_name,
-                                            row_ndx,
-                                            file,
-                                        )
-                                        '''
-                                        logged_missed_observations.add(column_name)
-
+                                raw_value = row[column_name]
+                                if raw_value in ("", None):
+                                    blank_value_count += 1
                                     continue
 
                                 try:
-                                    raw_value = row[column_name]
                                     val = float(raw_value)
-                                except (ValueError, TypeError) as e:
-                                    if raw_value not in ("", None):
-                                        invalid_value_count += 1
-                                    logger.error(f"Unable to process row: {row}({row_ndx}) Value: {row[column_name]}")
-                                    logger.exception(e)
-
+                                except (ValueError, TypeError):
+                                    invalid_value_count += 1
+                                    logger.warning("Skipping non-numeric %s value %r in %s at line %d",
+                                                   column_name, raw_value, file, csv_reader.line_num)
                                     continue
                                 #Build the records for the bulk insert.
                                 #logger.debug(
@@ -543,15 +535,14 @@ def tsi_processing():
                         flush_pending_records()
                         if invalid_value_count:
                             failures.append(f"{file_path.name}: skipped {invalid_value_count} non-numeric readings")
-                        if attempted_records:
-                            logger.info(
-                                f"Finished {file}: attempted {attempted_records} observations; invalid values {invalid_value_count}; "
-                                f"elapsed {time.perf_counter() - file_start_time}",
-                            )
-                        else:
-                            logger.warning(
-                                f"No observations found in {file}",
-                            )
+                        level = logging.WARNING if missing_columns or invalid_value_count or not attempted_records else logging.INFO
+                        logger.log(
+                            level,
+                            "Finished %s: attempted %d observations; invalid values %d; blank values %d; "
+                            "missing configured columns: %s; elapsed %.3f seconds",
+                            file, attempted_records, invalid_value_count, blank_value_count,
+                            ", ".join(sorted(missing_columns)) or "none", time.perf_counter() - file_start_time,
+                        )
                 else:
                     logger.error(f"Platform {file_platform_handle} not found in list.")
                     failures.append(f"{file_path.name}: unknown platform {file_platform_handle}")
