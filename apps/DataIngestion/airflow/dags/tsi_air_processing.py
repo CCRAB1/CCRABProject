@@ -427,6 +427,147 @@ def tsi_processing():
             except Exception as e:
                 raise e
         return qaqcd_files
+    @task()
+    def ancillary_calculations_aqi(config_file_name: Path,
+                                   epa_corrected_file_list: list[Any],
+                                   start_timestamp: float,
+                                   end_timestamp: float) -> list[Any]:
+        start_proc_time = time.perf_counter()
+        aqi_data_files = []
+        #Create the datetime object from the timestamps.
+        start_date_time = datetime.fromtimestamp(start_timestamp)
+        end_date_time = datetime.fromtimestamp(end_timestamp)
+
+        logger.info(f"Starting ancillary_calculations_aqi with config file: {config_file_name} "
+                    f"Start: {start_date_time} End: {end_date_time}")
+        #Checking if we have a new hour.
+        try:
+
+            base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
+            aqi_directory = base_directory / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY")) / Path(
+                Variable.get("AQI_DIRECTORY"))
+            # Let's make sure the directory exists.
+            aqi_directory.mkdir(parents=True, exist_ok=True)
+
+            organizations_setup = load_config_file(config_file_name)
+            setup_django()
+
+            from platforms_app.models import Multi_obs
+
+            #We want to get the first and last date for the file, we then use that
+            #to query the database.
+            for epa_corrected_file in epa_corrected_file_list:
+                epa_df = pd.read_csv(epa_corrected_file)
+
+                epa_df["m_date"] = pd.to_datetime(
+                    epa_df["m_date"],
+                    utc=True,
+                    errors="coerce",
+                )
+
+
+                start_row = epa_df["m_date"].iloc[0].to_pydatetime() - timedelta(hours=24)
+                end_row = epa_df["m_date"].iloc[-1].to_pydatetime()
+                #The aqi calculation is based on the EPA corrected data.
+                column_for_aqi_calc = "pm2.5_EPAc"
+                for organization in organizations_setup:
+                    platform_handles = organization.list_platform_handles()
+                    for platform_handle in platform_handles:
+                        platform = organization.get_platform(platform_handle)
+
+                        # These are the columns ids we want to retrieve from the database.
+                        query_obs = [obs for obs in platform.observations
+                                           if obs['target_obs'] == column_for_aqi_calc]
+                        required_type_ids = [obs['m_type_id'] for obs in query_obs]
+                        required_sensor_ids = [obs['sensor_id'] for obs in query_obs]
+                        try:
+                            start_row_str = start_row.strftime("%Y-%m-%dT%H:%M:%SZ")
+                            end_row_str = end_row.strftime("%Y-%m-%dT%H:%M:%SZ")
+                            logger.info(f"Querying the database for {platform_handle} from {start_row_str} to "
+                                        f"{end_row_str}")
+
+                            obs_recs = (
+                                Multi_obs.objects
+                                .filter(
+                                    m_date__gte=start_row_str,
+                                    m_date__lt=end_row_str,
+                                    m_type_id__in=required_type_ids,
+                                    sensor_id__in=required_sensor_ids,
+                                )
+                                .values(
+                                    "platform_handle",
+                                    "m_date",
+                                    "m_value"
+                                )
+                                .order_by("m_date")
+                            )
+                        except Exception as e:
+                            logger.exception(e)
+                            raise e
+                        if len(obs_recs):
+                            logger.info(f"Retrieved {len(obs_recs)} records from the database for {platform_handle}")
+                            df = pd.DataFrame.from_records(obs_recs)
+                            df["m_date"] = pd.to_datetime(
+                                df["m_date"],
+                                utc=True,
+                                errors="coerce",
+                            )
+                            df = df.set_index("m_date").sort_index()
+                            df["m_value"] = pd.to_numeric(
+                                df["m_value"],
+                                errors="coerce",
+                            )
+                            file_platform_handle = platform_handle.replace('.', '_')
+                            initial_output_file = aqi_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-initial-query.csv")
+                            try:
+                                logger.info(f"Writing to file: {initial_output_file}")
+                                df.to_csv(initial_output_file, index=True)
+                            except Exception as e:
+                                logger.error(f"Error writing to file: {initial_output_file}")
+                                logger.exception(e)
+
+                            #Now let's do the calculations. We do a rolling 24 hour mean calculation on the
+                            #15 minute EPA corrected data.
+                            rolling_mean = (
+                                df["m_value"]
+                                .rolling(
+                                    window="24h",
+                                    min_periods=96,
+                                    closed="right",
+                                )
+                                .mean()
+                            )
+
+                            rolling_df = pd.DataFrame(
+                                {
+                                    "platform_handle": platform_handle,
+                                    "m_date": rolling_mean.index,
+                                    "pm2.5_24_hour_mean": rolling_mean.values,
+                                }
+                            )
+                            rolling_df = rolling_df.dropna(
+                                subset=["pm2.5_24_hour_mean"]
+                            )
+                            rolling_df["pm2.5_aqi_1"] = rolling_df["pm2.5_24_hour_mean"].apply(
+                                calculate_aqi
+                            )
+                            aqi_output_file = aqi_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-aqi.csv")
+                            try:
+                                logger.info(f"Writing to file: {aqi_output_file}")
+                                rolling_df.to_csv(aqi_output_file, index=False)
+                                aqi_data_files.append(str(aqi_output_file))
+                            except Exception as e:
+                                logger.error(f"Error writing to file: {aqi_output_file}")
+                                logger.exception(e)
+
+        except Exception as e:
+            raise e
+        logger.info(f"Finished ancillary_calculations_aqi in {time.perf_counter()-start_proc_time} seconds")
+        return aqi_data_files
 
     @task()
     def save_to_database_task(config_file_name: Path, file_list: []):
