@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
 
 #remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
-remote_debug = "False"
+remote_debug = "True"
 if remote_debug == "True":
     import pydevd_pycharm
 
@@ -131,7 +131,15 @@ def purple_air_processing():
 
         return {"mode": resolved_mode, "directory_to_process": str(local_path)}
 
-    def list_local_files(local_directory: str) -> Dict[str, Any]:
+    def add_platform_file(platform_files, platform_handle, path, start, end):
+        # The API request and raw filename record UTC wall times to whole seconds.
+        platform_files.setdefault(platform_handle, []).append({
+            "path": str(path),
+            "start_timestamp": start.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
+            "end_timestamp": end.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
+        })
+
+    def list_local_files(local_directory: str, config_file_name: Path) -> Dict[str, Any]:
         """
         #### list_local_files helper
 
@@ -142,24 +150,40 @@ def purple_air_processing():
         **Outputs:** run manifest
         """
         data_directory = Path(local_directory)
-        local_csv_list = list(data_directory.glob("*.csv"))
+        local_csv_list = sorted(data_directory.glob("*.csv"))
         if not local_csv_list:
             raise FileNotFoundError(f"No CSV files found in {data_directory}")
 
+        # Use the configured handle when its name includes a literal underscore or hyphen.
+        handles_by_prefix = {}
+        for organization in load_config_file(config_file_name):
+            for handle in organization.list_platform_handles():
+                platform = organization.get_platform(handle)
+                sensor_index = platform.properties.get("external_identifier")
+                handles_by_prefix[f"{handle.replace('.', '_')}-{sensor_index}"] = handle
+
+        platform_files = {}
         start_dates = []
         end_dates = []
         for file_path in local_csv_list:
-            file_name_parts = file_path.stem.split("-")
             try:
-                start_dates.append(datetime.strptime(file_name_parts[-2], "%Y%m%dT%H%M%S"))
-                end_dates.append(datetime.strptime(file_name_parts[-1], "%Y%m%dT%H%M%S"))
-            except (IndexError, ValueError) as exc:
+                prefix, start_text, end_text = file_path.stem.rsplit("-", 2)
+                start = datetime.strptime(start_text, "%Y%m%dT%H%M%S")
+                end = datetime.strptime(end_text, "%Y%m%dT%H%M%S")
+            except ValueError as exc:
                 raise ValueError(
                     f"Unable to determine the processing interval from local file name: {file_path.name}"
                 ) from exc
+            handle = handles_by_prefix.get(prefix)
+            if handle is None:
+                handle = prefix.rsplit("-", 1)[0].replace("_", ".")
+            add_platform_file(platform_files, handle, file_path, start, end)
+            start_dates.append(start)
+            end_dates.append(end)
 
         return {
             "source": "local",
+            "platform_files": platform_files,
             "saved_data_files": [str(file_path) for file_path in local_csv_list],
             "start_timestamp": min(start_dates).timestamp(),
             "end_timestamp": max(end_dates).timestamp(),
@@ -173,8 +197,9 @@ def purple_air_processing():
         **Inputs:** config
         **Outputs:** list[]
         """
-        platform_query_times = {}
+        saved_start_dates = []
         saved_data_files = []
+        platform_files = {}
         try:
             start_time = time.perf_counter()
             logger.info(f"Starting fetch_data_task with config file: {config_file_name}")
@@ -202,7 +227,7 @@ def purple_air_processing():
 
             end_date = datetime.now()
             end_date = pytz.utc.localize(end_date)
-            start_date = end_date - timedelta(hours=1)
+            default_start_date = end_date - timedelta(hours=1)
 
             for organization in org_list:
                 platform_handles = organization.list_platform_handles()
@@ -210,6 +235,7 @@ def purple_air_processing():
                 #organization = configuration_data['organizations'][organization_id]
                 #platform_handles = [platform['platform_handle'] for platform in organization['platforms']]
                 for platform_handle in platform_handles:
+                    start_date = default_start_date
                     platform = organization.get_platform(platform_handle)
                     external_indentifier = platform.properties['external_identifier']
                     #Let's get the latest date in the database then build our start/end dates for query from there.
@@ -232,8 +258,6 @@ def purple_air_processing():
                             logger.warning(f"Latest Date: {latest_m_date} great than 30 days. Cutting start date to {start_date} for platform {platform_handle}")
 
                     try:
-                        platform_query_times[platform_handle] = {'start_date': start_date.timestamp(),
-                                                                 'end_date': end_date.timestamp()}
                         #These are the sensors we want to retrieve from PUrple Air API.
                         fields = [obs['source_obs'] for obs in platform.observations if obs['source_active'] == 1]
 
@@ -257,7 +281,9 @@ def purple_air_processing():
                                 for ndx, row in enumerate(results):
                                     out_file_obj.write(f"{row}\n")
                                 logger.info(f"Wrote {ndx+1} rows to {output_file}")
-                                saved_data_files.append(str(output_file))
+                            saved_data_files.append(str(output_file))
+                            saved_start_dates.append(start_date)
+                            add_platform_file(platform_files, platform_handle, output_file, start_date, end_date)
                             #Let's check if we have a gap in the data/times. The data returned is not ordered
                             #so we load it up in a dataframe.
                             platform_file_df = pd.read_csv(output_file)
@@ -310,7 +336,8 @@ def purple_air_processing():
             close_django_connections()
         return_data = {
             "source": "rest",
-            "start_timestamp": start_date.timestamp(),
+            "platform_files_information": platform_files,
+            "start_timestamp": min(saved_start_dates, default=default_start_date).timestamp(),
             "end_timestamp": end_date.timestamp(),
             "saved_data_files": saved_data_files
         }
@@ -320,7 +347,7 @@ def purple_air_processing():
     def acquire_data(config_file_name: str, run_config: Dict[str, str]) -> Dict[str, Any]:
         """Acquire input files and return one manifest for either supported mode."""
         if run_config["mode"] == "local":
-            return list_local_files(run_config["directory_to_process"])
+            return list_local_files(run_config["directory_to_process"], Path(config_file_name))
 
         return fetch_data_task(Path(config_file_name))
 
@@ -683,7 +710,10 @@ def purple_air_processing():
         finally:
             close_django_connections()
     @task()
-    def ancillary_calculations_epa_corrected(config_file_name: Path, start_timestamp: float, end_timestamp: float) -> list[Any]:
+    def ancillary_calculations_epa_corrected(config_file_name: Path,
+                                             start_timestamp: float,
+                                             end_timestamp: float,
+                                             platform_files_information: dict) -> list[Any]:
         start_proc_time = time.perf_counter()
 
         #Create the datetime object from the timestamps.
@@ -715,6 +745,22 @@ def purple_air_processing():
             for organization in organizations_setup:
                 platform_handles = organization.list_platform_handles()
                 for platform_handle in platform_handles:
+                    #Get the start/end times from the platforms_listing dict. We're not guaranteed that
+                    #each platform has the same start/end times.
+                    if platform_files_information is not None:
+                        platform_listing = platform_files_information.get(platform_handle, None)
+                        if platform_listing is not None:
+                            start_date_time = datetime.fromtimestamp(platform_listing[0]['start_timestamp'])
+                            end_date_time = datetime.fromtimestamp(platform_listing[0]['end_timestamp'])
+                            logger.info(f"Found platform {platform_handle} with start time {start_date_time} and end time {end_date_time}")
+                        else:
+                            logger.warning(f"Platform {platform_handle} not found in list, using start time {start_date_time} and end time {end_date_time}")
+                    else:
+                        logger.error("platform_files_information is None")
+
+                    if platform_listing is None:
+                        logger.error(f"Platform {platform_handle} not found in platforms_listing.")
+                        continue
                     platform = organization.get_platform(platform_handle)
 
                     # These are the columns ids we want to retrieve from the database.
@@ -1108,6 +1154,7 @@ def purple_air_processing():
         configuration_file_path,
         run_manifest["start_timestamp"],
         run_manifest["end_timestamp"],
+        run_manifest["platform_files_information"],
     )
 
     epa_corrected_data_save_to_database = save_to_database_task.override(
