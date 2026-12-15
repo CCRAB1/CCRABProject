@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
 
 #remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
-remote_debug = "True"
+remote_debug = "False"
 if remote_debug == "True":
     import pydevd_pycharm
 
@@ -317,7 +317,6 @@ def purple_air_processing():
                             logger.error(f"Failed to write file: {output_file}")
 
                             raise e
-
                     except Exception as e:
                         logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
                         logger.exception(e)
@@ -618,7 +617,7 @@ def purple_air_processing():
         start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
         end_date_time = datetime.fromtimestamp(end_timestamp, tz=pytz.utc)
 
-        logger.info(f"Starting ancillary_calculations_post_db_save with config file: {config_file_name} "
+        logger.info(f"Starting ancillary_calculations_epa_corrected with config file: {config_file_name} "
                     f"Start: {start_date_time} End: {end_date_time}")
         try:
 
@@ -637,8 +636,12 @@ def purple_air_processing():
             from platforms_app.models import Multi_obs
 
             def platform_query_intervals(platform, platform_fetch_info):
+                '''
+                Returns a list of tuples containing start and end date times for querying data for a given platform.
+                We want to start from the last interval in the database.
+                '''
                 resume_from = None
-                if source == "rest" and dag_run is not None and dag_run.run_type == "scheduled":
+                if source == "rest" and dag_run is not None and (dag_run.run_type in ["scheduled", "manual"]):
                     corrected_sensor = platform.obs_map.get_by_target("pm2.5_EPAc", s_order=1)
                     if corrected_sensor is not None:
                         last_window_start = (
@@ -681,7 +684,7 @@ def purple_air_processing():
                 for platform in organization.platforms:
                     platform_handle = platform.platform_handle
                     platform_fetch_info = platform_files_information.get(platform_handle, [])
-                    if not files:
+                    if not platform_fetch_info:
                         continue
                     for start_date_time, end_date_time in platform_query_intervals(platform, platform_fetch_info):
                         logger.info("Querying EPA inputs for %s from %s up to %s", platform_handle,
@@ -736,8 +739,6 @@ def purple_air_processing():
                                     df["window_start"] + pd.Timedelta(minutes=15)
                             )
                             file_platform_handle = platform_handle.replace('.', '_')
-                            #intermediate_director = epa_corrected_directory / Path('initial_query')
-                            #intermediate_director.mkdir(parents=True, exist_ok=True)
                             initial_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
                                                                   f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
                                                                   f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-initial-query.csv")
@@ -804,8 +805,6 @@ def purple_air_processing():
                                 ],
                                 how="left",
                             )
-                            #intermediate_director = epa_corrected_directory / Path('intervals_means')
-                            #intermediate_director.mkdir(parents=True, exist_ok=True)
                             intervals_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
                                                                   f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
                                                                   f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-intervals.csv")
@@ -834,7 +833,7 @@ def purple_air_processing():
                             intervals.drop(columns=['window_start', 'window_end', 'pm2.5_cf_1_1', 'pm2.5_cf_1_2',
                                                     'relative_humidity_1', 'relative_humidity_2', 'pm2.5_cf_1_1_count',
                                                     'pm2.5_cf_1_2_count', 'relative_humidity_1_count',
-                                                    'relative_humidity_2_count'], inplace=True, axis=1, errors='ignore')
+                                                    'relative_humidity_2_count'], inplace=True, errors='ignore')
                             file_platform_handle = platform_handle.replace('.', '_')
                             output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
                                                                   f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
@@ -850,7 +849,7 @@ def purple_air_processing():
         except Exception as e:
             raise e
 
-        logger.info(f"Finished ancillary_calculations_post_db_save in {time.perf_counter()-start_proc_time} seconds")
+        logger.info(f"Finished ancillary_calculations_epa_corrected in {time.perf_counter()-start_proc_time} seconds")
 
         return corrected_file_list
 
