@@ -135,8 +135,8 @@ def purple_air_processing():
         # The API request and raw filename record UTC wall times to whole seconds.
         platform_files.setdefault(platform_handle, []).append({
             "path": str(path),
-            "start_timestamp": start.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
-            "end_timestamp": end.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
+            "start_timestamp": start.replace(microsecond=0).timestamp(),
+            "end_timestamp": end.replace(microsecond=0).timestamp(),
         })
 
     def list_local_files(local_directory: str, config_file_name: Path) -> Dict[str, Any]:
@@ -168,8 +168,8 @@ def purple_air_processing():
         for file_path in local_csv_list:
             try:
                 prefix, start_text, end_text = file_path.stem.rsplit("-", 2)
-                start = datetime.strptime(start_text, "%Y%m%dT%H%M%S")
-                end = datetime.strptime(end_text, "%Y%m%dT%H%M%S")
+                start = pytz.utc.localize(datetime.strptime(start_text, "%Y%m%dT%H%M%S"))
+                end = pytz.utc.localize(datetime.strptime(end_text, "%Y%m%dT%H%M%S"))
             except ValueError as exc:
                 raise ValueError(
                     f"Unable to determine the processing interval from local file name: {file_path.name}"
@@ -183,7 +183,7 @@ def purple_air_processing():
 
         return {
             "source": "local",
-            "platform_files": platform_files,
+            "platform_files_information": platform_files,
             "saved_data_files": [str(file_path) for file_path in local_csv_list],
             "start_timestamp": min(start_dates).timestamp(),
             "end_timestamp": max(end_dates).timestamp(),
@@ -225,8 +225,7 @@ def purple_air_processing():
 
             platform_count = 0
 
-            end_date = datetime.now()
-            end_date = pytz.utc.localize(end_date)
+            end_date = datetime.now(pytz.utc)
             default_start_date = end_date - timedelta(hours=1)
 
             for organization in org_list:
@@ -251,7 +250,7 @@ def purple_air_processing():
                     )
                     if latest_m_date is not None:
                         #Add a minute so we don't get the same record twice.'
-                        start_date = latest_m_date + timedelta(minutes=1)
+                        start_date = latest_m_date.astimezone(pytz.utc) + timedelta(minutes=1)
                         #If the delta between start and end is more than 30 days, cut it to 30 days.
                         if (end_date - start_date) > timedelta(days=30):
                             start_date = end_date - timedelta(days=30)
@@ -614,8 +613,8 @@ def purple_air_processing():
         start_proc_time = time.perf_counter()
 
         #Create the datetime object from the timestamps.
-        start_date_time = datetime.fromtimestamp(start_timestamp)
-        end_date_time = datetime.fromtimestamp(end_timestamp)
+        start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
+        end_date_time = datetime.fromtimestamp(end_timestamp, tz=pytz.utc)
 
         logger.info(f"Starting ancillary_calculations_post_db_save with config file: {config_file_name} "
                     f"Start: {start_date_time} End: {end_date_time}")
@@ -647,8 +646,8 @@ def purple_air_processing():
                     if platform_files_information is not None:
                         platform_listing = platform_files_information.get(platform_handle, None)
                         if platform_listing is not None:
-                            start_date_time = datetime.fromtimestamp(platform_listing[0]['start_timestamp'])
-                            end_date_time = datetime.fromtimestamp(platform_listing[0]['end_timestamp'])
+                            start_date_time = datetime.fromtimestamp(platform_listing[0]['start_timestamp'], tz=pytz.utc)
+                            end_date_time = datetime.fromtimestamp(platform_listing[0]['end_timestamp'], tz=pytz.utc)
                             logger.info(f"Found platform {platform_handle} with start time {start_date_time} and end time {end_date_time}")
                         else:
                             logger.warning(f"Platform {platform_handle} not found in list, using start time {start_date_time} and end time {end_date_time}")
@@ -834,8 +833,8 @@ def purple_air_processing():
         start_proc_time = time.perf_counter()
         aqi_data_files = []
         #Create the datetime object from the timestamps.
-        start_date_time = datetime.fromtimestamp(start_timestamp)
-        end_date_time = datetime.fromtimestamp(end_timestamp)
+        start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
+        end_date_time = datetime.fromtimestamp(end_timestamp, tz=pytz.utc)
 
         logger.info(f"Starting ancillary_calculations_aqi with config file: {config_file_name} "
                     f"Start: {start_date_time} End: {end_date_time}")
