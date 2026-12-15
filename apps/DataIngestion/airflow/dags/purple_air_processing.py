@@ -135,8 +135,8 @@ def purple_air_processing():
         # The API request and raw filename record UTC wall times to whole seconds.
         platform_files.setdefault(platform_handle, []).append({
             "path": str(path),
-            "start_timestamp": start.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
-            "end_timestamp": end.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
+            "start_timestamp": start.replace(microsecond=0).timestamp(),
+            "end_timestamp": end.replace(microsecond=0).timestamp(),
         })
 
     def list_local_files(local_directory: str, config_file_name: Path) -> Dict[str, Any]:
@@ -168,8 +168,8 @@ def purple_air_processing():
         for file_path in local_csv_list:
             try:
                 prefix, start_text, end_text = file_path.stem.rsplit("-", 2)
-                start = datetime.strptime(start_text, "%Y%m%dT%H%M%S")
-                end = datetime.strptime(end_text, "%Y%m%dT%H%M%S")
+                start = pytz.utc.localize(datetime.strptime(start_text, "%Y%m%dT%H%M%S"))
+                end = pytz.utc.localize(datetime.strptime(end_text, "%Y%m%dT%H%M%S"))
             except ValueError as exc:
                 raise ValueError(
                     f"Unable to determine the processing interval from local file name: {file_path.name}"
@@ -183,7 +183,7 @@ def purple_air_processing():
 
         return {
             "source": "local",
-            "platform_files": platform_files,
+            "platform_files_information": platform_files,
             "saved_data_files": [str(file_path) for file_path in local_csv_list],
             "start_timestamp": min(start_dates).timestamp(),
             "end_timestamp": max(end_dates).timestamp(),
@@ -225,8 +225,7 @@ def purple_air_processing():
 
             platform_count = 0
 
-            end_date = datetime.now()
-            end_date = pytz.utc.localize(end_date)
+            end_date = datetime.now(pytz.utc)
             default_start_date = end_date - timedelta(hours=1)
 
             for organization in org_list:
@@ -251,7 +250,7 @@ def purple_air_processing():
                     )
                     if latest_m_date is not None:
                         #Add a minute so we don't get the same record twice.'
-                        start_date = latest_m_date + timedelta(minutes=1)
+                        start_date = latest_m_date.astimezone(pytz.utc) + timedelta(minutes=1)
                         #If the delta between start and end is more than 30 days, cut it to 30 days.
                         if (end_date - start_date) > timedelta(days=30):
                             start_date = end_date - timedelta(days=30)
@@ -318,7 +317,6 @@ def purple_air_processing():
                             logger.error(f"Failed to write file: {output_file}")
 
                             raise e
-
                     except Exception as e:
                         logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
                         logger.exception(e)
@@ -610,14 +608,16 @@ def purple_air_processing():
     def ancillary_calculations_epa_corrected(config_file_name: Path,
                                              start_timestamp: float,
                                              end_timestamp: float,
-                                             platform_files_information: dict) -> list[Any]:
+                                             platform_files_information: dict,
+                                             source: str,
+                                             dag_run=None) -> list[Any]:
         start_proc_time = time.perf_counter()
 
         #Create the datetime object from the timestamps.
-        start_date_time = datetime.fromtimestamp(start_timestamp)
-        end_date_time = datetime.fromtimestamp(end_timestamp)
+        start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
+        end_date_time = datetime.fromtimestamp(end_timestamp, tz=pytz.utc)
 
-        logger.info(f"Starting ancillary_calculations_post_db_save with config file: {config_file_name} "
+        logger.info(f"Starting ancillary_calculations_epa_corrected with config file: {config_file_name} "
                     f"Start: {start_date_time} End: {end_date_time}")
         try:
 
@@ -635,194 +635,221 @@ def purple_air_processing():
 
             from platforms_app.models import Multi_obs
 
+            def platform_query_intervals(platform, platform_fetch_info):
+                '''
+                Returns a list of tuples containing start and end date times for querying data for a given platform.
+                We want to start from the last interval in the database.
+                '''
+                resume_from = None
+                if source == "rest" and dag_run is not None and (dag_run.run_type in ["scheduled", "manual"]):
+                    corrected_sensor = platform.obs_map.get_by_target("pm2.5_EPAc", s_order=1)
+                    if corrected_sensor is not None:
+                        last_window_start = (
+                            Multi_obs.objects.filter(
+                                platform_handle=platform.platform_handle,
+                                sensor_id=corrected_sensor.sensor_id,
+                                m_type_id=corrected_sensor.m_type_id,
+                                m_date__isnull=False,
+                            )
+                            .order_by("-m_date")
+                            .values_list("m_date", flat=True)
+                            .first()
+                        )
+                        if last_window_start is not None:
+                            # Corrected observations are stored with the window's start time.
+                            resume_from = last_window_start + timedelta(minutes=15)
+
+                ranges = []
+                for entry in sorted(platform_fetch_info, key=lambda entry: entry["start_timestamp"]):
+                    start = pd.Timestamp(entry["start_timestamp"], unit="s", tz="UTC").floor("15min")
+                    end = pd.Timestamp(entry["end_timestamp"], unit="s", tz="UTC").floor("15min")
+                    if resume_from is not None:
+                        start = min(start, resume_from)
+                        resume_from = None
+                    if start >= end:
+                        continue
+                    # Replay files can overlap or cover separate periods.
+                    if ranges and start <= ranges[-1][1]:
+                        ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
+                    else:
+                        ranges.append((start, end))
+
+                yield from ranges
+
             #These are the columns we want to calculate the EPA correction. It is a list of
             #tuples that consist of column names and their sensor order. The older Purple Air monitors
             #won't have the sensor order 2 parameters.
             epa_corrected_columns = ["relative_humidity","pm2.5_cf_1"]
             for organization in organizations_setup:
-                platform_handles = organization.list_platform_handles()
-                for platform_handle in platform_handles:
-                    #Get the start/end times from the platforms_listing dict. We're not guaranteed that
-                    #each platform has the same start/end times.
-                    if platform_files_information is not None:
-                        platform_listing = platform_files_information.get(platform_handle, None)
-                        if platform_listing is not None:
-                            start_date_time = datetime.fromtimestamp(platform_listing[0]['start_timestamp'])
-                            end_date_time = datetime.fromtimestamp(platform_listing[0]['end_timestamp'])
-                            logger.info(f"Found platform {platform_handle} with start time {start_date_time} and end time {end_date_time}")
-                        else:
-                            logger.warning(f"Platform {platform_handle} not found in list, using start time {start_date_time} and end time {end_date_time}")
-                    else:
-                        logger.error("platform_files_information is None")
-
-                    if platform_listing is None:
-                        logger.error(f"Platform {platform_handle} not found in platforms_listing.")
+                for platform in organization.platforms:
+                    platform_handle = platform.platform_handle
+                    platform_fetch_info = platform_files_information.get(platform_handle, [])
+                    if not platform_fetch_info:
                         continue
-                    platform = organization.get_platform(platform_handle)
+                    for start_date_time, end_date_time in platform_query_intervals(platform, platform_fetch_info):
+                        logger.info("Querying EPA inputs for %s from %s up to %s", platform_handle,
+                                    start_date_time, end_date_time)
 
-                    # These are the columns ids we want to retrieve from the database.
-                    query_obs = [obs for obs in platform.observations
-                                       if obs['target_obs'] in epa_corrected_columns]
-                    column_name_mapping = dict([(obs['sensor_id'], f"{obs['target_obs']}_{obs['s_order']}") for obs in query_obs])
-                    required_type_ids = [obs['m_type_id'] for obs in query_obs]
-                    required_sensor_ids = [obs['sensor_id'] for obs in query_obs]
-                    try:
-                        obs_recs = (
-                            Multi_obs.objects
-                            .filter(
-                                m_date__gte=start_date_time,
-                                m_date__lt=end_date_time,
-                                m_type_id__in=required_type_ids,
-                                sensor_id__in=required_sensor_ids,
-                            )
-                            .values(
-                                "platform_handle",
-                                "m_date",
-                                "m_value",
-                                "sensor_id",
-                                "m_type_id",
-                            )
-                        )
-                    except Exception as e:
-                        logger.exception(e)
-                        raise e
-                    if len(obs_recs):
-                        df = pd.DataFrame.from_records(obs_recs)
-                        df["m_date"] = pd.to_datetime(
-                            df["m_date"],
-                            utc=True,
-                            errors="coerce",
-                        )
-
-                        df["m_value"] = pd.to_numeric(
-                            df["m_value"],
-                            errors="coerce",
-                        )
-
-                        # Translate each sensor ID into its output column name.
-                        df["measurement_name"] = (
-                            df["sensor_id"].map(column_name_mapping)
-                        )
-                        df["window_start"] = df["m_date"].dt.floor("15min")
-                        df["window_end"] = (
-                                df["window_start"] + pd.Timedelta(minutes=15)
-                        )
-                        file_platform_handle = platform_handle.replace('.', '_')
-                        #intermediate_director = epa_corrected_directory / Path('initial_query')
-                        #intermediate_director.mkdir(parents=True, exist_ok=True)
-                        initial_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
-                                                              f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
-                                                              f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-initial-query.csv")
+                        # These are the columns ids we want to retrieve from the database.
+                        query_obs = [obs for obs in platform.observations
+                                           if obs['target_obs'] in epa_corrected_columns]
+                        column_name_mapping = dict([(obs['sensor_id'], f"{obs['target_obs']}_{obs['s_order']}") for obs in query_obs])
+                        required_type_ids = [obs['m_type_id'] for obs in query_obs]
+                        required_sensor_ids = [obs['sensor_id'] for obs in query_obs]
                         try:
-                            logger.info(f"Writing to file: {initial_output_file}")
-                            df.to_csv(initial_output_file, index=False)
+                            obs_recs = (
+                                Multi_obs.objects
+                                .filter(
+                                    platform_handle=platform_handle,
+                                    m_date__gte=start_date_time,
+                                    m_date__lt=end_date_time,
+                                    m_type_id__in=required_type_ids,
+                                    sensor_id__in=required_sensor_ids,
+                                )
+                                .values(
+                                    "platform_handle",
+                                    "m_date",
+                                    "m_value",
+                                    "sensor_id",
+                                    "m_type_id",
+                                )
+                            )
                         except Exception as e:
-                            logger.error(f"Error writing to file: {initial_output_file}")
                             logger.exception(e)
+                            raise e
+                        if len(obs_recs):
+                            df = pd.DataFrame.from_records(obs_recs)
+                            df["m_date"] = pd.to_datetime(
+                                df["m_date"],
+                                utc=True,
+                                errors="coerce",
+                            )
 
-                        #Create the means for the columns.
-                        interval_sensor_means = (
-                            df
-                            .groupby(
-                                [
+                            df["m_value"] = pd.to_numeric(
+                                df["m_value"],
+                                errors="coerce",
+                            )
+
+                            # Translate each sensor ID into its output column name.
+                            df["measurement_name"] = (
+                                df["sensor_id"].map(column_name_mapping)
+                            )
+                            df["window_start"] = df["m_date"].dt.floor("15min")
+                            df["window_end"] = (
+                                    df["window_start"] + pd.Timedelta(minutes=15)
+                            )
+                            file_platform_handle = platform_handle.replace('.', '_')
+                            initial_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-initial-query.csv")
+                            try:
+                                logger.info(f"Writing to file: {initial_output_file}")
+                                df.to_csv(initial_output_file, index=False)
+                            except Exception as e:
+                                logger.error(f"Error writing to file: {initial_output_file}")
+                                logger.exception(e)
+
+                            #Create the means for the columns.
+                            interval_sensor_means = (
+                                df
+                                .groupby(
+                                    [
+                                        "platform_handle",
+                                        "window_start",
+                                        "window_end",
+                                        "measurement_name",
+                                    ],
+                                    as_index=False,
+                                )
+                                .agg(
+                                    interval_mean=("m_value", "mean"),
+                                    sample_count=("m_value", "count"),
+                                )
+                            )
+                            interval_values = (
+                                interval_sensor_means
+                                .pivot(
+                                    index=[
+                                        "platform_handle",
+                                        "window_start",
+                                        "window_end",
+                                    ],
+                                    columns="measurement_name",
+                                    values="interval_mean",
+                                )
+                                .reset_index()
+                                .rename_axis(columns=None)
+                            )
+                            interval_counts = (
+                                interval_sensor_means
+                                .pivot(
+                                    index=[
+                                        "platform_handle",
+                                        "window_start",
+                                        "window_end",
+                                    ],
+                                    columns="measurement_name",
+                                    values="sample_count",
+                                )
+                                .add_suffix("_count")
+                                .reset_index()
+                                .rename_axis(columns=None)
+                            )
+
+                            intervals = interval_values.merge(
+                                interval_counts,
+                                on=[
                                     "platform_handle",
                                     "window_start",
                                     "window_end",
-                                    "measurement_name",
                                 ],
-                                as_index=False,
+                                how="left",
                             )
-                            .agg(
-                                interval_mean=("m_value", "mean"),
-                                sample_count=("m_value", "count"),
-                            )
-                        )
-                        interval_values = (
-                            interval_sensor_means
-                            .pivot(
-                                index=[
-                                    "platform_handle",
-                                    "window_start",
-                                    "window_end",
-                                ],
-                                columns="measurement_name",
-                                values="interval_mean",
-                            )
-                            .reset_index()
-                            .rename_axis(columns=None)
-                        )
-                        interval_counts = (
-                            interval_sensor_means
-                            .pivot(
-                                index=[
-                                    "platform_handle",
-                                    "window_start",
-                                    "window_end",
-                                ],
-                                columns="measurement_name",
-                                values="sample_count",
-                            )
-                            .add_suffix("_count")
-                            .reset_index()
-                            .rename_axis(columns=None)
-                        )
+                            intervals_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-intervals.csv")
+                            try:
+                                logger.info(f"Writing to file: {intervals_output_file}")
+                                intervals.to_csv(intervals_output_file, index=False)
+                            except Exception as e:
+                                logger.error(f"Error writing to file: {intervals_output_file}")
+                                logger.exception(e)
 
-                        intervals = interval_values.merge(
-                            interval_counts,
-                            on=[
-                                "platform_handle",
-                                "window_start",
-                                "window_end",
-                            ],
-                            how="left",
-                        )
-                        #intermediate_director = epa_corrected_directory / Path('intervals_means')
-                        #intermediate_director.mkdir(parents=True, exist_ok=True)
-                        intervals_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
-                                                              f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
-                                                              f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-intervals.csv")
-                        try:
-                            logger.info(f"Writing to file: {intervals_output_file}")
-                            intervals.to_csv(intervals_output_file, index=False)
-                        except Exception as e:
-                            logger.error(f"Error writing to file: {intervals_output_file}")
-                            logger.exception(e)
+                            intervals["pm2.5_EPAc_1"] = intervals.apply(
+                                lambda row: apply_epa_correction(
+                                    row.get("pm2.5_cf_1_1"),
+                                    row.get("relative_humidity_1"),
+                                    row.get("pm2.5_cf_1_2"),
+                                    row.get("relative_humidity_2")
+                                ),
+                                axis=1,
+                            )
+                            intervals["pm2.5_EPAc_1"] = intervals["pm2.5_EPAc_1"].round(1)
+                            #We want the m_date to be the window start columns
+                            intervals['m_date'] = intervals['window_start']
+                            #Now, let's drop columns from the data frame we don't want saved in the file.
+                            #relative_humidity_2 and pm2.5_cf_1_2 along with the count columns might not exist, so we set
+                            #errors = ignore
+                            intervals.drop(columns=['window_start', 'window_end', 'pm2.5_cf_1_1', 'pm2.5_cf_1_2',
+                                                    'relative_humidity_1', 'relative_humidity_2', 'pm2.5_cf_1_1_count',
+                                                    'pm2.5_cf_1_2_count', 'relative_humidity_1_count',
+                                                    'relative_humidity_2_count'], inplace=True, errors='ignore')
+                            file_platform_handle = platform_handle.replace('.', '_')
+                            output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}.csv")
+                            try:
+                                logger.info(f"Writing to file: {output_file}")
+                                intervals.to_csv(output_file, index=False)
 
-                        intervals["pm2.5_EPAc_1"] = intervals.apply(
-                            lambda row: apply_epa_correction(
-                                row.get("pm2.5_cf_1_1"),
-                                row.get("relative_humidity_1"),
-                                row.get("pm2.5_cf_1_2"),
-                                row.get("relative_humidity_2")
-                            ),
-                            axis=1,
-                        )
-                        intervals["pm2.5_EPAc_1"] = intervals["pm2.5_EPAc_1"].round(1)
-                        #We want the m_date to be the window start columns
-                        intervals['m_date'] = intervals['window_start']
-                        #Now, let's drop columns from the data frame we don't want saved in the file.
-                        #relative_humidity_2 and pm2.5_cf_1_2 along with the count columns might not exist, so we set
-                        #errors = ignore
-                        intervals.drop(columns=['window_start', 'window_end', 'pm2.5_cf_1_1', 'pm2.5_cf_1_2',
-                                                'relative_humidity_1', 'relative_humidity_2', 'pm2.5_cf_1_1_count',
-                                                'pm2.5_cf_1_2_count', 'relative_humidity_1_count',
-                                                'relative_humidity_2_count'], inplace=True, errors='ignore')
-                        file_platform_handle = platform_handle.replace('.', '_')
-                        output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
-                                                              f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
-                                                              f"{end_date_time.strftime('%Y%m%dT%H%M%S')}.csv")
-                        try:
-                            logger.info(f"Writing to file: {output_file}")
-                            intervals.to_csv(output_file, index=False)
-
-                            corrected_file_list.append(str(output_file))
-                        except Exception as e:
-                            logger.error(f"Error writing to file: {output_file}")
-                            logger.exception(e)
+                                corrected_file_list.append(str(output_file))
+                            except Exception as e:
+                                logger.error(f"Error writing to file: {output_file}")
+                                logger.exception(e)
         except Exception as e:
             raise e
 
-        logger.info(f"Finished ancillary_calculations_post_db_save in {time.perf_counter()-start_proc_time} seconds")
+        logger.info(f"Finished ancillary_calculations_epa_corrected in {time.perf_counter()-start_proc_time} seconds")
 
         return corrected_file_list
 
@@ -834,8 +861,8 @@ def purple_air_processing():
         start_proc_time = time.perf_counter()
         aqi_data_files = []
         #Create the datetime object from the timestamps.
-        start_date_time = datetime.fromtimestamp(start_timestamp)
-        end_date_time = datetime.fromtimestamp(end_timestamp)
+        start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
+        end_date_time = datetime.fromtimestamp(end_timestamp, tz=pytz.utc)
 
         logger.info(f"Starting ancillary_calculations_aqi with config file: {config_file_name} "
                     f"Start: {start_date_time} End: {end_date_time}")
@@ -1048,6 +1075,7 @@ def purple_air_processing():
         run_manifest["start_timestamp"],
         run_manifest["end_timestamp"],
         run_manifest["platform_files_information"],
+        run_manifest["source"],
     )
 
     epa_corrected_data_save_to_database = save_to_database_task.override(
