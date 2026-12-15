@@ -44,6 +44,8 @@ COPY --chown=airflow:0 infra/docker/scripts/requirements_from_pyproject.py /tmp/
 COPY --chown=airflow:0 apps/DataIngestion/pyproject.toml /tmp/dataingestion-pyproject.toml
 COPY --chown=airflow:0 apps/CCRABDashBoard/pyproject.toml /tmp/ccrabdashboard-pyproject.toml
 
+# Apply Airflow's release constraints only to Airflow itself. Application
+# dependencies can require newer versions; keep Airflow pinned in both installs.
 RUN python /tmp/requirements_from_pyproject.py \
       --exclude apache-airflow \
       --exclude datautilities \
@@ -57,6 +59,8 @@ RUN python /tmp/requirements_from_pyproject.py \
       > /tmp/ccrab-airflow-requirements.txt \
     && pip install --no-cache-dir \
       --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt" \
+      "apache-airflow==${AIRFLOW_VERSION}" \
+    && pip install --no-cache-dir \
       "apache-airflow==${AIRFLOW_VERSION}" \
       -r /tmp/ccrab-airflow-requirements.txt \
     && pip install --no-cache-dir --no-deps \
