@@ -806,7 +806,7 @@ def purple_air_processing():
                         intervals.drop(columns=['window_start', 'window_end', 'pm2.5_cf_1_1', 'pm2.5_cf_1_2',
                                                 'relative_humidity_1', 'relative_humidity_2', 'pm2.5_cf_1_1_count',
                                                 'pm2.5_cf_1_2_count', 'relative_humidity_1_count',
-                                                'relative_humidity_2_count'], inplace=True, axis=1, errors='ignore')
+                                                'relative_humidity_2_count'], inplace=True, errors='ignore')
                         file_platform_handle = platform_handle.replace('.', '_')
                         output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
                                                               f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
