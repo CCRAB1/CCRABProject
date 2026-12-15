@@ -609,7 +609,9 @@ def purple_air_processing():
     def ancillary_calculations_epa_corrected(config_file_name: Path,
                                              start_timestamp: float,
                                              end_timestamp: float,
-                                             platform_files_information: dict) -> list[Any]:
+                                             platform_files_information: dict,
+                                             source: str,
+                                             dag_run=None) -> list[Any]:
         start_proc_time = time.perf_counter()
 
         #Create the datetime object from the timestamps.
@@ -634,30 +636,58 @@ def purple_air_processing():
 
             from platforms_app.models import Multi_obs
 
+            def platform_query_intervals(organization):
+                for platform in organization.platforms:
+                    files = platform_files_information.get(platform.platform_handle, [])
+                    if not files:
+                        continue
+
+                    resume_from = None
+                    if source == "rest" and dag_run is not None and dag_run.run_type == "scheduled":
+                        corrected_sensor = platform.obs_map.get_by_target("pm2.5_EPAc", s_order=1)
+                        if corrected_sensor is not None:
+                            last_window_start = (
+                                Multi_obs.objects.filter(
+                                    platform_handle=platform.platform_handle,
+                                    sensor_id=corrected_sensor.sensor_id,
+                                    m_type_id=corrected_sensor.m_type_id,
+                                    m_date__isnull=False,
+                                )
+                                .order_by("-m_date")
+                                .values_list("m_date", flat=True)
+                                .first()
+                            )
+                            if last_window_start is not None:
+                                # Corrected observations are stored with the window's start time.
+                                resume_from = last_window_start + timedelta(minutes=15)
+
+                    ranges = []
+                    for entry in sorted(files, key=lambda entry: entry["start_timestamp"]):
+                        start = pd.Timestamp(entry["start_timestamp"], unit="s", tz="UTC").floor("15min")
+                        end = pd.Timestamp(entry["end_timestamp"], unit="s", tz="UTC").floor("15min")
+                        if resume_from is not None:
+                            start = min(start, resume_from)
+                            resume_from = None
+                        if start >= end:
+                            continue
+                        # Replay files can overlap or cover separate periods.
+                        if ranges and start <= ranges[-1][1]:
+                            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
+                        else:
+                            ranges.append((start, end))
+
+                    for start, end in ranges:
+                        yield platform, start, end
+
             #These are the columns we want to calculate the EPA correction. It is a list of
             #tuples that consist of column names and their sensor order. The older Purple Air monitors
             #won't have the sensor order 2 parameters.
             epa_corrected_columns = ["relative_humidity","pm2.5_cf_1"]
             for organization in organizations_setup:
-                platform_handles = organization.list_platform_handles()
-                for platform_handle in platform_handles:
-                    #Get the start/end times from the platforms_listing dict. We're not guaranteed that
-                    #each platform has the same start/end times.
-                    if platform_files_information is not None:
-                        platform_listing = platform_files_information.get(platform_handle, None)
-                        if platform_listing is not None:
-                            start_date_time = datetime.fromtimestamp(platform_listing[0]['start_timestamp'], tz=pytz.utc)
-                            end_date_time = datetime.fromtimestamp(platform_listing[0]['end_timestamp'], tz=pytz.utc)
-                            logger.info(f"Found platform {platform_handle} with start time {start_date_time} and end time {end_date_time}")
-                        else:
-                            logger.warning(f"Platform {platform_handle} not found in list, using start time {start_date_time} and end time {end_date_time}")
-                    else:
-                        logger.error("platform_files_information is None")
-
-                    if platform_listing is None:
-                        logger.error(f"Platform {platform_handle} not found in platforms_listing.")
-                        continue
-                    platform = organization.get_platform(platform_handle)
+                for platform, start_date_time, end_date_time in platform_query_intervals(organization):
+                    platform_handle = platform.platform_handle
+                    logger.info("Querying EPA inputs for %s from %s up to %s", platform_handle,
+                                start_date_time, end_date_time)
 
                     # These are the columns ids we want to retrieve from the database.
                     query_obs = [obs for obs in platform.observations
@@ -669,6 +699,7 @@ def purple_air_processing():
                         obs_recs = (
                             Multi_obs.objects
                             .filter(
+                                platform_handle=platform_handle,
                                 m_date__gte=start_date_time,
                                 m_date__lt=end_date_time,
                                 m_type_id__in=required_type_ids,
@@ -1047,6 +1078,7 @@ def purple_air_processing():
         run_manifest["start_timestamp"],
         run_manifest["end_timestamp"],
         run_manifest["platform_files_information"],
+        run_manifest["source"],
     )
 
     epa_corrected_data_save_to_database = save_to_database_task.override(
