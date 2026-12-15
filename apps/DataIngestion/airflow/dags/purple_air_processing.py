@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
 
 #remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
-remote_debug = "False"
+remote_debug = "True"
 if remote_debug == "True":
     import pydevd_pycharm
 
@@ -55,7 +55,7 @@ default_args = {
 
 @dag(
     dag_id="purple_air_processing",
-    schedule="*/30 1-23 * * * *",
+    schedule="*/30 1-23 * * *",
     max_active_runs=1,
     catchup=False,
     tags=["purpleair","ccrab"],
@@ -131,7 +131,15 @@ def purple_air_processing():
 
         return {"mode": resolved_mode, "directory_to_process": str(local_path)}
 
-    def list_local_files(local_directory: str) -> Dict[str, Any]:
+    def add_platform_file(platform_files, platform_handle, path, start, end):
+        # The API request and raw filename record UTC wall times to whole seconds.
+        platform_files.setdefault(platform_handle, []).append({
+            "path": str(path),
+            "start_timestamp": start.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
+            "end_timestamp": end.replace(tzinfo=pytz.utc, microsecond=0).timestamp(),
+        })
+
+    def list_local_files(local_directory: str, config_file_name: Path) -> Dict[str, Any]:
         """
         #### list_local_files helper
 
@@ -142,24 +150,40 @@ def purple_air_processing():
         **Outputs:** run manifest
         """
         data_directory = Path(local_directory)
-        local_csv_list = list(data_directory.glob("*.csv"))
+        local_csv_list = sorted(data_directory.glob("*.csv"))
         if not local_csv_list:
             raise FileNotFoundError(f"No CSV files found in {data_directory}")
 
+        # Use the configured handle when its name includes a literal underscore or hyphen.
+        handles_by_prefix = {}
+        for organization in load_config_file(config_file_name):
+            for handle in organization.list_platform_handles():
+                platform = organization.get_platform(handle)
+                sensor_index = platform.properties.get("external_identifier")
+                handles_by_prefix[f"{handle.replace('.', '_')}-{sensor_index}"] = handle
+
+        platform_files = {}
         start_dates = []
         end_dates = []
         for file_path in local_csv_list:
-            file_name_parts = file_path.stem.split("-")
             try:
-                start_dates.append(datetime.strptime(file_name_parts[-2], "%Y%m%dT%H%M%S"))
-                end_dates.append(datetime.strptime(file_name_parts[-1], "%Y%m%dT%H%M%S"))
-            except (IndexError, ValueError) as exc:
+                prefix, start_text, end_text = file_path.stem.rsplit("-", 2)
+                start = datetime.strptime(start_text, "%Y%m%dT%H%M%S")
+                end = datetime.strptime(end_text, "%Y%m%dT%H%M%S")
+            except ValueError as exc:
                 raise ValueError(
                     f"Unable to determine the processing interval from local file name: {file_path.name}"
                 ) from exc
+            handle = handles_by_prefix.get(prefix)
+            if handle is None:
+                handle = prefix.rsplit("-", 1)[0].replace("_", ".")
+            add_platform_file(platform_files, handle, file_path, start, end)
+            start_dates.append(start)
+            end_dates.append(end)
 
         return {
             "source": "local",
+            "platform_files": platform_files,
             "saved_data_files": [str(file_path) for file_path in local_csv_list],
             "start_timestamp": min(start_dates).timestamp(),
             "end_timestamp": max(end_dates).timestamp(),
@@ -173,8 +197,9 @@ def purple_air_processing():
         **Inputs:** config
         **Outputs:** list[]
         """
-        platform_query_times = {}
+        saved_start_dates = []
         saved_data_files = []
+        platform_files = {}
         try:
             start_time = time.perf_counter()
             logger.info(f"Starting fetch_data_task with config file: {config_file_name}")
@@ -202,7 +227,7 @@ def purple_air_processing():
 
             end_date = datetime.now()
             end_date = pytz.utc.localize(end_date)
-            start_date = end_date - timedelta(hours=1)
+            default_start_date = end_date - timedelta(hours=1)
 
             for organization in org_list:
                 platform_handles = organization.list_platform_handles()
@@ -210,6 +235,7 @@ def purple_air_processing():
                 #organization = configuration_data['organizations'][organization_id]
                 #platform_handles = [platform['platform_handle'] for platform in organization['platforms']]
                 for platform_handle in platform_handles:
+                    start_date = default_start_date
                     platform = organization.get_platform(platform_handle)
                     external_indentifier = platform.properties['external_identifier']
                     #Let's get the latest date in the database then build our start/end dates for query from there.
@@ -232,8 +258,6 @@ def purple_air_processing():
                             logger.warning(f"Latest Date: {latest_m_date} great than 30 days. Cutting start date to {start_date} for platform {platform_handle}")
 
                     try:
-                        platform_query_times[platform_handle] = {'start_date': start_date.timestamp(),
-                                                                 'end_date': end_date.timestamp()}
                         #These are the sensors we want to retrieve from PUrple Air API.
                         fields = [obs['source_obs'] for obs in platform.observations if obs['source_active'] == 1]
 
@@ -257,7 +281,9 @@ def purple_air_processing():
                                 for ndx, row in enumerate(results):
                                     out_file_obj.write(f"{row}\n")
                                 logger.info(f"Wrote {ndx+1} rows to {output_file}")
-                                saved_data_files.append(str(output_file))
+                            saved_data_files.append(str(output_file))
+                            saved_start_dates.append(start_date)
+                            add_platform_file(platform_files, platform_handle, output_file, start_date, end_date)
                             #Let's check if we have a gap in the data/times. The data returned is not ordered
                             #so we load it up in a dataframe.
                             platform_file_df = pd.read_csv(output_file)
@@ -310,7 +336,8 @@ def purple_air_processing():
             close_django_connections()
         return_data = {
             "source": "rest",
-            "start_timestamp": start_date.timestamp(),
+            "platform_files_information": platform_files,
+            "start_timestamp": min(saved_start_dates, default=default_start_date).timestamp(),
             "end_timestamp": end_date.timestamp(),
             "saved_data_files": saved_data_files
         }
@@ -320,7 +347,7 @@ def purple_air_processing():
     def acquire_data(config_file_name: str, run_config: Dict[str, str]) -> Dict[str, Any]:
         """Acquire input files and return one manifest for either supported mode."""
         if run_config["mode"] == "local":
-            return list_local_files(run_config["directory_to_process"])
+            return list_local_files(run_config["directory_to_process"], Path(config_file_name))
 
         return fetch_data_task(Path(config_file_name))
 
@@ -404,109 +431,6 @@ def purple_air_processing():
         except Exception as e:
             raise e
         logger.info(f"Completed normalize_headers_task in {time.perf_counter()-start_time} seconds")
-        return corrected_file_list
-
-    @task()
-    def ancillary_calculations(config_file_name: Path, normalized_header_files: []) -> list[Any]:
-        try:
-            start_time = time.perf_counter()
-            logger.info(f"Starting ancillary_calculations with config file: {config_file_name}")
-            configuration_data = json.load(open(config_file_name))
-
-            base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            epa_corrected_directory = base_directory / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY")) / Path(Variable.get("EPA_CORRECTED_DIRECTORY"))
-            #Let's make sure the directory exists.
-            epa_corrected_directory.mkdir(parents=True, exist_ok=True)
-
-            corrected_file_list = []
-            organizations_setup = []
-            #Build our org and platform objects.
-            for organization in configuration_data['organizations']:
-                organizations_setup.append(Organization().from_dict(organization))
-
-            for normalized_file in normalized_header_files:
-                file_path = Path(normalized_file)
-                file_name_parts = file_path.stem.split("-")
-                # The platform handle format we need is <org>.<platform name>.<platform type>. When
-                # we create the filename, we replace the "." with "_" to avoid any OS/Filesystem issues.
-                file_platform_handle = file_name_parts[0].replace("_", ".")
-                platform_nfo = None
-                for organization in organizations_setup:
-                    logger.info(
-                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}")
-                    platform_nfo = organization.get_platform(file_platform_handle)
-                    if platform_nfo is None:
-                        logger.error(f"Platform {file_platform_handle} not found in list.")
-                    else:
-                        break
-                if platform_nfo is not None:
-                    if file_path.stem.find("corrected") != -1:
-                        corrected_filename = file_path.stem.replace("corrected", "epa_corrected")
-                    else:
-                        corrected_filename = f"{file_path.stem}-epa_corrected.csv"
-                    corrected_file = epa_corrected_directory / f"{corrected_filename}.csv"
-                    logger.info(f"Reading source file: {normalized_file} Writing corrected file: {corrected_file}")
-                    with open(normalized_file, "r") as csv_file_obj:
-                        csv_reader = csv.reader(csv_file_obj)
-                        with open(corrected_file, "w") as corrected_file_obj:
-                            csv_writer = csv.writer(corrected_file_obj)
-                            humidity_a_ndx = humidity_b_ndx = pm25_cf1_a_ndx = pm25_cf1_b_ndx = None
-                            window_buffer = []
-                            start_window_dt = None
-                            end_window_dt = None
-                            for row_number, row in enumerate(csv_reader):
-                                if row_number == 0:
-                                    #Get the column indexes for the pm2.5 cf obs and humidty so we can calc the
-                                    #epa aqi. We have to have at least the relative_humidity_1 and pm2.5_cf_1_1.
-                                    if "relative_humidity_1" in row and "pm2.5_cf_1_1" in row:
-                                        humidity_a_ndx = row.index("relative_humidity_1")
-                                        pm25_cf1_a_ndx = row.index("pm2.5_cf_1_1")
-                                        if "relative_humidity_2" in row:
-                                            humidity_b_ndx = row.index("relative_humidity_2")
-                                        if "pm2.5_cf_1_2" in row:
-                                            pm25_cf1_b_ndx = row.index("pm2.5_cf_1_2")
-                                    else:
-                                        logger.error(f"Missing relative_humidity_1 or pm2.5_cf_1_1 in header: {row}")
-                                    row.append("pm2.5_EPAc_1")
-                                    #Write new header back out.
-                                    csv_writer.writerow(row)
-
-                                else:
-                                    row_dt = datetime.strptime(row[0], "%Y-%m-%dT%H:%M:%SZ")
-                                    if start_window_dt is None:
-                                        start_window_dt = row_dt
-                                        end_window_dt = start_window_dt + timedelta(minutes=15)
-                                    if row_dt >= end_window_dt:
-                                        if humidity_a_ndx and pm25_cf1_a_ndx:
-                                            humidity_b = pm25_cf1_b = None
-                                            humidity_a = sum(
-                                                float(row[humidity_a_ndx]) for row in window_buffer) / len(
-                                                window_buffer)
-                                            pm25_cf1_a = sum(
-                                                float(row[pm25_cf1_a_ndx]) for row in window_buffer) / len(
-                                                window_buffer)
-                                            if humidity_b_ndx and pm25_cf1_b_ndx:
-                                                humidity_a = sum(
-                                                    float(row[humidity_b_ndx]) for row in window_buffer) / len(
-                                                    window_buffer)
-                                                pm25_cf1_a = sum(
-                                                    float(row[pm25_cf1_b_ndx]) for row in window_buffer) / len(
-                                                    window_buffer)
-                                            epa_corrected = apply_epa_correction(pm25_cf1_a, humidity_a, pm25_cf1_b,
-                                                                                 humidity_b)
-                                            row.append(f"{epa_corrected:.2f}")
-                                        else:
-                                            row.append("")
-
-                                        del window_buffer[:]
-                                    else:
-                                        window_buffer.append(row)
-                                    csv_writer.writerow(row)
-                        corrected_file_list.append(str(corrected_file))
-            logger.info(f"Finished ancillary_calculations in {time.perf_counter()-start_time} seconds")
-
-        except Exception as e:
-            raise e
         return corrected_file_list
 
     @task()
@@ -683,7 +607,10 @@ def purple_air_processing():
         finally:
             close_django_connections()
     @task()
-    def ancillary_calculations_epa_corrected(config_file_name: Path, start_timestamp: float, end_timestamp: float) -> list[Any]:
+    def ancillary_calculations_epa_corrected(config_file_name: Path,
+                                             start_timestamp: float,
+                                             end_timestamp: float,
+                                             platform_files_information: dict) -> list[Any]:
         start_proc_time = time.perf_counter()
 
         #Create the datetime object from the timestamps.
@@ -715,6 +642,22 @@ def purple_air_processing():
             for organization in organizations_setup:
                 platform_handles = organization.list_platform_handles()
                 for platform_handle in platform_handles:
+                    #Get the start/end times from the platforms_listing dict. We're not guaranteed that
+                    #each platform has the same start/end times.
+                    if platform_files_information is not None:
+                        platform_listing = platform_files_information.get(platform_handle, None)
+                        if platform_listing is not None:
+                            start_date_time = datetime.fromtimestamp(platform_listing[0]['start_timestamp'])
+                            end_date_time = datetime.fromtimestamp(platform_listing[0]['end_timestamp'])
+                            logger.info(f"Found platform {platform_handle} with start time {start_date_time} and end time {end_date_time}")
+                        else:
+                            logger.warning(f"Platform {platform_handle} not found in list, using start time {start_date_time} and end time {end_date_time}")
+                    else:
+                        logger.error("platform_files_information is None")
+
+                    if platform_listing is None:
+                        logger.error(f"Platform {platform_handle} not found in platforms_listing.")
+                        continue
                     platform = organization.get_platform(platform_handle)
 
                     # These are the columns ids we want to retrieve from the database.
@@ -1095,10 +1038,6 @@ def purple_air_processing():
     #We want to correct the headers from the Purple Air fields to our normalized names.
     normalized_header_data_files = normalize_headers_task(configuration_file_path, csv_files_to_process)
 
-    #Let's now perform any other calculations we need to. We do this after saving to the database because
-    #the Purple Air does not return ordered data.
-    #ancillary_calculations_data_files = ancillary_calculations(configuration_file_path, normalized_header_data_files)
-
     #qaqcd_data = qaqc_task(CONFIG, normalized_header_data_files)
     initial_data_save_to_database = save_to_database_task.override(
         task_id="save_initial_data"
@@ -1108,6 +1047,7 @@ def purple_air_processing():
         configuration_file_path,
         run_manifest["start_timestamp"],
         run_manifest["end_timestamp"],
+        run_manifest["platform_files_information"],
     )
 
     epa_corrected_data_save_to_database = save_to_database_task.override(
