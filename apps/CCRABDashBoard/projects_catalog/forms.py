@@ -4,12 +4,13 @@ import re
 import bleach
 from bleach.css_sanitizer import CSSSanitizer
 from django import forms
+from django.conf import settings
 from django.utils.html import escape
 from django.utils import timezone
 from django.core.validators import FileExtensionValidator
 from django_summernote.widgets import SummernoteWidget
 
-from .models import ProjectCatalogPage, ProjectLead, ProjectPartner, ProjectPicture
+from .models import ProjectCatalogPage, ProjectLead, ProjectPartner, ProjectPicture, HostingLocation, HostingLocationFile, ProductType
 
 
 RICH_TEXT_TAGS = [
@@ -128,3 +129,50 @@ class ProjectPhotoUploadForm(forms.ModelForm):
         if cleaned.get("name") and not cleaned.get("picture_path") and "picture_path" not in self.errors:
             self.add_error("picture_path", "Choose a photo to upload with this caption.")
         return cleaned
+
+
+class MultipleFileInput(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class MultipleFileField(forms.FileField):
+    def clean(self, data, initial=None):
+        if not data:
+            return []
+        if not isinstance(data, (list, tuple)):
+            data = [data]
+        if len(data) > settings.RESOURCE_FILES_PER_UPLOAD:
+            raise forms.ValidationError(f"Select at most {settings.RESOURCE_FILES_PER_UPLOAD} files at a time.")
+        cleaned = []
+        for value in data:
+            upload = super().clean(value, initial)
+            HostingLocationFile._meta.get_field("file").run_validators(upload)
+            cleaned.append(upload)
+        return cleaned
+
+
+class HostingLocationForm(ProjectTeamForm):
+    url = forms.URLField(required=False, label="External URL")
+    uploads = MultipleFileField(required=False, widget=MultipleFileInput, label="Upload files (public)", help_text="Up to 10 files, 20 MiB each. Combined form upload must be under 25 MiB.")
+    product_types = forms.ModelMultipleChoiceField(queryset=ProductType.objects.all(), required=False)
+
+    class Meta:
+        model = HostingLocation
+        fields = ("data_type", "data_summary", "url", "product_category", "product_types")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["data_summary"].widget = forms.Textarea(attrs={"class": "textarea", "rows": 3})
+
+    def save(self, commit=True):
+        resource = super().save(commit=commit)
+        if commit:
+            for upload in self.cleaned_data.get("uploads", []):
+                HostingLocationFile.objects.create(hosting_location=resource, file=upload)
+        return resource
+
+
+HostingLocationFormSet = forms.inlineformset_factory(
+    ProjectCatalogPage, HostingLocation, form=HostingLocationForm,
+    formset=ProjectTeamFormSet, extra=0, can_delete=True,
+)

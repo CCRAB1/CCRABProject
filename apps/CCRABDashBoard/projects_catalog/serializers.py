@@ -3,6 +3,7 @@ from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
 from .models import (
     HostingLocation,
+    HostingLocationFile,
     Neighborhood,
     HostingLocationProductType,
     ProductCategory,
@@ -78,7 +79,14 @@ class HostingLocationProductTypeSerializer(serializers.ModelSerializer):
         fields = ("id", "hosting_location_id", "product_type_id")
 
 
+class HostingLocationFileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = HostingLocationFile
+        fields = ("id", "title", "original_name", "size", "file", "created_at")
+
+
 class HostingLocationSerializer(serializers.ModelSerializer):
+    files = HostingLocationFileSerializer(many=True, read_only=True)
     project_id = serializers.PrimaryKeyRelatedField(
         source="project",
         queryset=ProjectCatalogPage.objects.all(),
@@ -109,6 +117,7 @@ class HostingLocationSerializer(serializers.ModelSerializer):
             "product_category_id",
             "product_types",
             "product_type_id",
+            "files",
             "created_at",
             "updated_at",
         )

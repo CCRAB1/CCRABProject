@@ -13,6 +13,7 @@ class ProjectTeamEditorTests(TestCase):
         self.project = create_project("Team Editor")
         self.url = reverse("projects_catalog_detail_editor", args=[self.project.slug])
         self.data = {
+            "hosting_locations-TOTAL_FORMS": "0", "hosting_locations-INITIAL_FORMS": "0",
             "project_description": "<p>New project</p>",
             "project_impact": "<p>New impact</p>",
             "leads-TOTAL_FORMS": "1", "leads-INITIAL_FORMS": "0",

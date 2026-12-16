@@ -28,6 +28,14 @@
                     <p class="has-text-grey">Loading resource details…</p>
                 </div>
 
+                {% if resource_files %}
+                <h3 class="title is-5">Downloads</h3>
+                <ul>
+                    {% for attachment in resource_files %}
+                    <li><a href="{{ attachment.file.url }}" download="{{ attachment.original_name }}">{{ attachment }}</a> ({{ attachment.size|filesizeformat }})</li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
                 <div class="resource-metadata">
                     <p><strong>Category:</strong> <span id="resource-category">—</span></p>
                     <p id="resource-types-wrap" hidden><strong>Types:</strong> <span id="resource-types">—</span></p>

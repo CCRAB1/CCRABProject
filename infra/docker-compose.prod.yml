@@ -94,7 +94,8 @@ services:
     user: "10001:10001"
     read_only: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
+      # Django stages larger uploads here before saving to MEDIA_ROOT.
+      - /tmp:rw,noexec,nosuid,size=${CCRAB_WEB_TMP_SIZE:-512m}
     cap_drop:
       - ALL
     security_opt:
@@ -114,7 +115,7 @@ services:
         exec gunicorn --workers "$${GUNICORN_WORKERS:-3}" --bind 0.0.0.0:8000 CCRABDashboard.wsgi:application
     volumes:
       - static_data:/app/staticfiles:rw
-      - media_data:/app/media:rw
+      - ${CCRAB_MEDIA_MOUNT:-media_data}:/app/media:rw
     expose:
       - "8000"
     depends_on:
@@ -142,7 +143,7 @@ services:
       - ./docker/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ${NGINX_LOG_MOUNT:-/var/log/ccrab/nginx}:/var/log/nginx
       - static_data:/app/staticfiles:ro
-      - media_data:/app/media:ro
+      - ${CCRAB_MEDIA_MOUNT:-media_data}:/app/media:ro
       - ${CERTBOT_WWW_MOUNT:-certbot_www}:/var/www/certbot:ro
       - ${CERTBOT_ETC_MOUNT:-certbot_etc}:/etc/letsencrypt:ro
     depends_on:

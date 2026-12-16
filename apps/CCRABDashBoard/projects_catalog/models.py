@@ -1,3 +1,8 @@
+from pathlib import Path
+from uuid import uuid4
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.contrib.gis.db import models as gis_models
 from django.core.validators import FileExtensionValidator
 from django.db import models
@@ -306,3 +311,38 @@ class ProjectCatalogPageEditor(ProjectCatalogPage):
         verbose_name = "Project Catalog Page Editor"
         verbose_name_plural = "Project Catalog Pages Editor"
         default_permissions = ()
+
+
+def validate_resource_file(value):
+    if value.size > settings.RESOURCE_FILE_MAX_BYTES:
+        raise ValidationError("File exceeds the maximum upload size.")
+
+
+def resource_file_upload_to(instance, filename):
+    resource = instance.hosting_location
+    suffix = Path(filename).suffix.lower()
+    return f"projects_catalog/projects/{resource.project_id}/resources/{resource.pk}/{uuid4().hex}{suffix}"
+
+
+class HostingLocationFile(TimestampedModel):
+    hosting_location = models.ForeignKey(HostingLocation, on_delete=models.CASCADE, related_name="files")
+    file = models.FileField(upload_to=resource_file_upload_to, max_length=512, validators=[
+        validate_resource_file,
+        FileExtensionValidator(allowed_extensions=["pdf", "csv", "txt", "json", "geojson", "zip", "xlsx", "xls", "docx", "png", "jpg", "jpeg", "webp"]),
+    ])
+    title = models.CharField(max_length=255, blank=True)
+    original_name = models.CharField(max_length=255, editable=False)
+    size = models.PositiveBigIntegerField(editable=False, default=0)
+
+    class Meta:
+        db_table = '\"projects\".\"hosting_location_files\"'
+        ordering = ["id"]
+
+    def save(self, *args, **kwargs):
+        if self.file and not self.file._committed:
+            self.original_name = Path(self.file.name).name[:255]
+            self.size = self.file.size
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.title or self.original_name

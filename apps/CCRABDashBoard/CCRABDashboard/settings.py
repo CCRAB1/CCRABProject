@@ -63,6 +63,8 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+RESOURCE_FILE_MAX_BYTES = 100 * 1024 * 1024
+RESOURCE_FILES_PER_UPLOAD = 10
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Quick-start development settings - unsuitable for production

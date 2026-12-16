@@ -12,7 +12,7 @@ from django.utils.text import slugify
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .forms import ProjectCatalogEditorForm, ProjectLeadFormSet, ProjectPartnerFormSet, ProjectPhotoUploadForm
+from .forms import HostingLocationFormSet, ProjectCatalogEditorForm, ProjectLeadFormSet, ProjectPartnerFormSet, ProjectPhotoUploadForm
 from .models import Neighborhood, ProductType, ProjectCatalogPage
 from .serializers import ProjectCatalogPageSerializer
 
@@ -136,6 +136,7 @@ def _project_queryset():
             "partners",
             "pictures",
             "hosting_locations__product_types",
+            "hosting_locations__files",
             "hosting_locations__product_category",
         )
         .order_by("id")
@@ -459,6 +460,7 @@ def project_resource_detail_page(request, code, resource_slug):
         "about_project_paragraphs": _split_paragraphs(project.project_description),
         "about_resource_paragraphs": resource_about_paragraphs,
         "resource_external_url": selected_resource.url,
+        "resource_files": selected_resource.files.all(),
         "resource_category": (
             selected_resource.product_category.name
             if (
@@ -506,6 +508,7 @@ def projects_catalog_detail_editor(request, code):
     form = ProjectCatalogEditorForm(data, instance=project)
     lead_formset = ProjectLeadFormSet(data, instance=project, prefix="leads")
     partner_formset = ProjectPartnerFormSet(data, instance=project, prefix="partners")
+    hosting_formset = HostingLocationFormSet(data, request.FILES or None, instance=project, prefix="hosting_locations")
     photo_form = ProjectPhotoUploadForm(data, request.FILES or None, prefix="photo")
     if request.method == "POST":
         # Validate every section so all errors appear together, without partial saves.
@@ -513,13 +516,15 @@ def projects_catalog_detail_editor(request, code):
         leads_valid = lead_formset.is_valid()
         partners_valid = partner_formset.is_valid()
         photo_valid = photo_form.is_valid()
-        if project_valid and leads_valid and partners_valid and photo_valid:
+        hosting_valid = hosting_formset.is_valid()
+        if project_valid and leads_valid and partners_valid and photo_valid and hosting_valid:
             with transaction.atomic():
                 edited_project = form.save(commit=False)
                 edited_project.save(update_fields=["project_description", "project_impact", "start_date", "end_date", "updated_at"])
                 form.save_m2m()
                 lead_formset.save()
                 partner_formset.save()
+                hosting_formset.save()
                 if photo_form.cleaned_data.get("picture_path"):
                     photo = photo_form.save(commit=False)
                     photo.project = edited_project
@@ -531,6 +536,7 @@ def projects_catalog_detail_editor(request, code):
         "lead_formset": lead_formset,
         "partner_formset": partner_formset,
         "photo_form": photo_form,
+        "hosting_formset": hosting_formset,
         "saved": request.GET.get("saved") == "1" and request.method != "POST",
         "has_errors": request.method == "POST",
     })

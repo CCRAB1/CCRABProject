@@ -1,14 +1,20 @@
 <fieldset class="box mb-3" data-team-row>
-    <legend class="is-size-7">Team row</legend>
+    <legend class="is-size-7">{{ row.instance.data_type|default:"Entry" }}</legend>
     {{ row.non_field_errors }}
     {% for hidden in row.hidden_fields %}{{ hidden }}{{ hidden.errors }}{% endfor %}
+    {% if row.instance.pk %}
+        {% for attachment in row.instance.files.all %}
+            <p><a href="{{ attachment.file.url }}" download="{{ attachment.original_name }}">{{ attachment }}</a> ({{ attachment.size|filesizeformat }})</p>
+        {% endfor %}
+    {% endif %}
     {% for field in row.visible_fields %}
         <div class="field">
             {% if field.name == "DELETE" %}
-                <label class="checkbox">{{ field }} Remove this row</label>
+                <label class="checkbox">{{ field }} {% if formset.prefix == "hosting_locations" %}Delete product{% else %}Remove this row{% endif %}</label>
             {% else %}
                 <label class="label is-size-7" for="{{ field.id_for_label }}">{{ field.label }}</label>
                 <div class="control">{{ field }}</div>
+                {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}
             {% endif %}
             <div class="has-text-danger" role="alert">{{ field.errors }}</div>
         </div>

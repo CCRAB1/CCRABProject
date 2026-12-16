@@ -30,10 +30,18 @@ server {
     ssl_session_cache shared:SSL:10m;
     ssl_session_timeout 10m;
 
-    client_max_body_size 25M;
+    client_max_body_size 100M;
 
     location /static/ {
         alias /app/staticfiles/;
+    }
+
+    location ^~ /media/projects_catalog/projects/ {
+        alias /app/media/projects_catalog/projects/;
+        types { }
+        default_type application/octet-stream;
+        add_header Content-Disposition "attachment" always;
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
     location /media/ {

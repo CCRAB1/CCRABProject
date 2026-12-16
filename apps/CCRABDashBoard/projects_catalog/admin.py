@@ -12,6 +12,7 @@ from django.contrib.gis.admin import GISModelAdmin  # requires GeoDjango; remove
 
 from .models import (
     HostingLocation,
+    HostingLocationFile,
     Neighborhood,
     HostingLocationProductType,
     ProductCategory,
@@ -127,6 +128,13 @@ class HostingLocationProductTypeInline(admin.TabularInline):
     autocomplete_fields = ("product_type",)
 
 
+class HostingLocationFileInline(admin.TabularInline):
+    model = HostingLocationFile
+    extra = 0
+    fields = ("title", "file", "original_name", "size")
+    readonly_fields = ("original_name", "size")
+
+
 @admin.register(HostingLocation)
 class HostingLocationAdmin(admin.ModelAdmin):
     list_display = (
@@ -160,7 +168,7 @@ class HostingLocationAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    inlines = (HostingLocationProductTypeInline,)
+    inlines = (HostingLocationProductTypeInline, HostingLocationFileInline)
 
 
 @admin.register(ProductType)
