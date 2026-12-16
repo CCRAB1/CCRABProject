@@ -857,9 +857,11 @@ def purple_air_processing():
     def ancillary_calculations_aqi(config_file_name: Path,
                                    epa_corrected_file_list: list[Any],
                                    start_timestamp: float,
-                                   end_timestamp: float) -> list[Any]:
+                                   end_timestamp: float,
+                                   source: str) -> list[Any]:
         start_proc_time = time.perf_counter()
         aqi_data_files = []
+        latest_aqi_by_platform = {}
         min_valid_readings = ceil(0.80 * 96)  # 96 quarter-hour readings in 24 hours
         #Create the datetime object from the timestamps.
         start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
@@ -895,7 +897,6 @@ def purple_air_processing():
                 target_dates = epa_df["m_date"].dropna()
                 if target_dates.empty:
                     continue
-                start_row = target_dates.min() - timedelta(hours=24)
                 end_row = target_dates.max()
                 platform_handle = epa_df["platform_handle"].iloc[0]
                 file_stem = Path(epa_corrected_file).stem
@@ -906,6 +907,36 @@ def purple_air_processing():
                     corrected_sensor = platform.obs_map.get_by_target("pm2.5_EPAc", s_order=1)
                     if corrected_sensor is None:
                         continue
+                    first_target = target_dates.min()
+                    next_aqi = None
+                    if source == "rest":
+                        if platform_handle not in latest_aqi_by_platform:
+                            aqi_sensor = platform.obs_map.get_by_target("pm2.5_aqi", s_order=1)
+                            latest_aqi = None
+                            if aqi_sensor is not None:
+                                latest_aqi = (
+                                    Multi_obs.objects.filter(
+                                        platform_handle=platform_handle,
+                                        sensor_id=aqi_sensor.sensor_id,
+                                        m_type_id=aqi_sensor.m_type_id,
+                                        m_date__isnull=False,
+                                        m_value__isnull=False,
+                                    )
+                                    .order_by("-m_date")
+                                    .values_list("m_date", flat=True)
+                                    .first()
+                                )
+                            latest_aqi_by_platform[platform_handle] = latest_aqi
+                        latest_aqi = latest_aqi_by_platform[platform_handle]
+                        if latest_aqi is not None:
+                            next_aqi = latest_aqi + timedelta(minutes=15)
+                            if next_aqi > end_row:
+                                continue
+                            if next_aqi < first_target:
+                                logger.info("Filling AQI gap for %s from %s to %s",
+                                            platform_handle, next_aqi, first_target)
+                            first_target = next_aqi
+                    start_row = first_target - timedelta(hours=24)
                     try:
                         logger.info("Querying EPA readings for %s after %s through %s",
                                     platform_handle, start_row, end_row)
@@ -962,7 +993,11 @@ def purple_air_processing():
                             .mean()
                         )
 
-                        rolling_mean = rolling_mean[rolling_mean.index.isin(target_dates)]
+                        if next_aqi is not None:
+                            output_dates = rolling_mean.index >= next_aqi
+                        else:
+                            output_dates = rolling_mean.index.isin(target_dates)
+                        rolling_mean = rolling_mean[output_dates]
                         rolling_df = pd.DataFrame(
                             {
                                 "platform_handle": platform_handle,
@@ -981,6 +1016,8 @@ def purple_air_processing():
                             logger.info(f"Writing to file: {aqi_output_file}")
                             rolling_df.to_csv(aqi_output_file, index=False)
                             aqi_data_files.append(str(aqi_output_file))
+                            if source == "rest" and not rolling_df.empty:
+                                latest_aqi_by_platform[platform_handle] = rolling_df["m_date"].max()
                         except Exception as e:
                             logger.error(f"Error writing to file: {aqi_output_file}")
                             logger.exception(e)
@@ -1081,6 +1118,7 @@ def purple_air_processing():
                                                 epa_corrected_data_files,
                                                 run_manifest["start_timestamp"],
                                                 run_manifest["end_timestamp"],
+                                                run_manifest["source"],
                                                 )
     aqi_data_save_to_database = save_to_database_task.override(
         task_id="save_aqi_data"
