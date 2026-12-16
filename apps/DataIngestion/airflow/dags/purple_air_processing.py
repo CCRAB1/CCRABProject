@@ -589,7 +589,7 @@ def purple_air_processing():
                                         f"Prepared {row_ndx} CSV rows from {file} in {time.perf_counter() - file_start_time}",
                                     )
 
-                            flush_pending_records()
+                        flush_pending_records()
                         if attempted_records:
                             logger.info(
                                 f"Finished {file}: attempted {attempted_records} observations; invalid values {invalid_value_count}; "
