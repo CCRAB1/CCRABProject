@@ -688,6 +688,9 @@ def purple_air_processing():
                     platform_fetch_info = platform_files_information.get(platform_handle, [])
                     if not platform_fetch_info:
                         continue
+                    skipped_intervals = 0
+                    missing_pm25 = 0
+                    missing_humidity = 0
                     for start_date_time, end_date_time in platform_query_intervals(platform, platform_fetch_info):
                         logger.info("Querying EPA inputs for %s from %s up to %s", platform_handle,
                                     start_date_time, end_date_time)
@@ -730,7 +733,7 @@ def purple_air_processing():
                             df["m_value"] = pd.to_numeric(
                                 df["m_value"],
                                 errors="coerce",
-                            )
+                            ).replace([np.inf, -np.inf], np.nan)
 
                             # Translate each sensor ID into its output column name.
                             df["measurement_name"] = (
@@ -817,15 +820,29 @@ def purple_air_processing():
                                 logger.error(f"Error writing to file: {intervals_output_file}")
                                 logger.exception(e)
 
-                            intervals["pm2.5_EPAc_1"] = intervals.apply(
-                                lambda row: apply_epa_correction(
-                                    row.get("pm2.5_cf_1_1"),
-                                    row.get("relative_humidity_1"),
-                                    row.get("pm2.5_cf_1_2"),
-                                    row.get("relative_humidity_2")
-                                ),
-                                axis=1,
-                            )
+                            channel_means = intervals.reindex(columns=[
+                                "pm2.5_cf_1_1", "relative_humidity_1",
+                                "pm2.5_cf_1_2", "relative_humidity_2",
+                            ]).replace([np.inf, -np.inf], np.nan)
+                            no_pm25 = channel_means["pm2.5_cf_1_1"].isna()
+                            no_humidity = channel_means["relative_humidity_1"].isna()
+                            skip = no_pm25 | no_humidity
+                            skipped_intervals += skip.sum()
+                            missing_pm25 += no_pm25.sum()
+                            missing_humidity += no_humidity.sum()
+                            intervals = intervals.loc[~skip].copy()
+                            if intervals.empty:
+                                continue
+
+                            corrections = []
+                            valid_inputs = channel_means.loc[~skip].itertuples(index=False, name=None)
+                            for pm25_a, humidity_a, pm25_b, humidity_b in valid_inputs:
+                                corrections.append(apply_epa_correction(
+                                    pm25_a, humidity_a,
+                                    pm25_b if pd.notna(pm25_b) else None,
+                                    humidity_b if pd.notna(humidity_b) else None,
+                                ))
+                            intervals["pm2.5_EPAc_1"] = corrections
                             intervals["pm2.5_EPAc_1"] = intervals["pm2.5_EPAc_1"].round(1)
                             #We want the m_date to be the window start columns
                             intervals['m_date'] = intervals['window_start']
@@ -848,6 +865,12 @@ def purple_air_processing():
                             except Exception as e:
                                 logger.error(f"Error writing to file: {output_file}")
                                 logger.exception(e)
+                    if skipped_intervals:
+                        logger.warning(
+                            "Skipped %d EPA intervals for %s: %d missing channel A PM2.5, "
+                            "%d missing channel A humidity",
+                            skipped_intervals, platform_handle, missing_pm25, missing_humidity,
+                        )
         except Exception as e:
             raise e
 
