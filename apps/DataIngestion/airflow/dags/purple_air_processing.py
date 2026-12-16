@@ -682,6 +682,8 @@ def purple_air_processing():
             #tuples that consist of column names and their sensor order. The older Purple Air monitors
             #won't have the sensor order 2 parameters.
             epa_corrected_columns = ["relative_humidity","pm2.5_cf_1"]
+            # Raw readings arrive every 2 minutes within each 15-minute window.
+            min_valid_readings = ceil(0.75 * 15 / 2)
             for organization in organizations_setup:
                 for platform in organization.platforms:
                     platform_handle = platform.platform_handle
@@ -771,6 +773,8 @@ def purple_air_processing():
                                     sample_count=("m_value", "count"),
                                 )
                             )
+                            insufficient_samples = interval_sensor_means["sample_count"] < min_valid_readings
+                            interval_sensor_means.loc[insufficient_samples, "interval_mean"] = np.nan
                             interval_values = (
                                 interval_sensor_means
                                 .pivot(
@@ -867,9 +871,9 @@ def purple_air_processing():
                                 logger.exception(e)
                     if skipped_intervals:
                         logger.warning(
-                            "Skipped %d EPA intervals for %s: %d missing channel A PM2.5, "
-                            "%d missing channel A humidity",
-                            skipped_intervals, platform_handle, missing_pm25, missing_humidity,
+                            "Skipped %d EPA intervals for %s (minimum %d valid readings per measurement). "
+                            "Channel A had no qualifying mean for PM2.5 in %d intervals and humidity in %d.",
+                            skipped_intervals, platform_handle, min_valid_readings, missing_pm25, missing_humidity,
                         )
         except Exception as e:
             raise e
