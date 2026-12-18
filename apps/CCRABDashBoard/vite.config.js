@@ -2,6 +2,8 @@ import { defineConfig } from "vite";
 import { resolve } from "node:path";
 
 export default defineConfig({
+  // Match Django's STATIC_URL plus the build output directory for module preloads.
+  base: "/static/build/",
   build: {
     outDir: resolve(__dirname, "static/build"),
     minify: false,
