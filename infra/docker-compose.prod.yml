@@ -45,6 +45,7 @@ x-airflow-common: &airflow_common
     - ${AIRFLOW_DATABASE_BACKUP_MOUNT:-../database_backup}:/opt/ccrab/database_backup
     - airflow_working_directory:/opt/ccrab/working_directory
     - ./docker/airflow/variables:/opt/airflow/variables:ro
+    - ${AIRFLOW_MEDIA_BACKUP_MOUNT:-../media}:/opt/ccrab/media:ro
   depends_on:
     db:
       condition: service_healthy

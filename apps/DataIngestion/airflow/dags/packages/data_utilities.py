@@ -73,32 +73,50 @@ def data_gap_check(data_frame: pd.DataFrame, date_time_field: str, gap_threshold
     return gaps
 
 
-def notify_processing_failures(stage: str, failures: list[str]) -> None:
-    """Email the current DAG's configured recipients one summary for a stage with failures."""
-    if not failures:
+def notify_processing(stage: str, messages: list[str], success: bool = False) -> None:
+    """Email a stage summary to the current DAG's recipients when messages exist.
+
+    Set success to True for a success summary. Delivery errors are logged without
+    failing the calling task.
+    """
+    if not messages:
         return
 
+    outcome = "success" if success else "failure"
     try:
         from airflow.sdk import get_current_context
         from airflow.providers.smtp.notifications.smtp import send_smtp_notification
 
         context = get_current_context()
         dag = context["dag"]
-        details = "\n".join(failures)
+        details = "\n".join(messages)
+        summary = "completed successfully" if success else "encountered errors"
         message = (
-            f"{dag.dag_id} encountered errors during {stage}.\n"
+            f"{dag.dag_id} {summary} during {stage}.\n"
             f"Run: {context['run_id']}\n\n{details}\n\n"
-            "See the Airflow task log for the full errors."
         )
+        if not success:
+            message += "See the Airflow task log for the full errors."
+        subject_outcome = "success" if success else "errors"
         notifier = send_smtp_notification(
             from_email="terrashoredata@gmail.com",
             to=dag.default_args["email"],
-            subject="{{ dag.dag_id }} processing errors during {{ failure_stage }}",
-            html_content="<pre>{{ failure_message | e }}</pre>",
+            subject="{{ dag.dag_id }} processing " + subject_outcome + " during {{ processing_stage }}",
+            html_content="<pre>{{ processing_message | e }}</pre>",
         )
-        notifier({**context, "failure_stage": stage, "failure_message": message})
+        notifier({**context, "processing_stage": stage, "processing_message": message})
     except Exception:
-        logging.getLogger(__name__).exception("Could not send the %s failure email", stage)
+        logging.getLogger(__name__).exception("Could not send the %s %s email", stage, outcome)
+
+
+def notify_processing_failures(stage: str, failures: list[str]) -> None:
+    """Email one summary for a stage with failures."""
+    notify_processing(stage, failures, success=False)
+
+
+def notify_processing_success(stage: str, successes: list[str]) -> None:
+    """Email one summary for a stage with successful processing results."""
+    notify_processing(stage, successes, success=True)
 
 
 def qaqc_files(
