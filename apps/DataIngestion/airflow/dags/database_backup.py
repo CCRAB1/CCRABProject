@@ -5,6 +5,7 @@ from airflow.sdk import dag, task, Variable
 import subprocess
 from pathlib import Path
 from datetime import datetime, timedelta
+from packages.data_utilities import notify_processing_success, notify_processing_failures
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
@@ -264,6 +265,17 @@ def database_backup():
 
         logger.info(f"Finished cleanup_old_backups, deleted: {deleted_count} files.")
 
+    @task(trigger_rule="all_success")
+    def notify_backup_success(ccrabdb_file: str, airflow_file: str):
+        notify_processing_success(
+            "database backup",
+            [
+                f"CCRAB database backup: {ccrabdb_file}",
+                f"Airflow database backup: {airflow_file}",
+                "Old backup cleanup completed successfully.",
+            ],
+        )
+
     '''
     schemas = ["django", "platforms", "projects"]
 
@@ -282,6 +294,9 @@ def database_backup():
     ccrabdb = ccrabdb_backup()
     airflow = airflow_backup()
     cleanup = cleanup_old_backups()
-    ccrabdb >> airflow >> cleanup
 
+    notification = notify_backup_success(ccrabdb, airflow)
+
+    ccrabdb >> airflow >> cleanup
+    cleanup >> notification
 database_backup()
