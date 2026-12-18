@@ -32,7 +32,8 @@ logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
 
 #remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
-remote_debug = bool(Variable.get("DEBUG_PURPLE_AIR", 0))
+#remote_debug = bool(Variable.get("DEBUG_PURPLE_AIR", 0))
+remote_debug = "False"
 if remote_debug == "True":
     import pydevd_pycharm
 
@@ -233,8 +234,6 @@ def purple_air_processing():
                 platform_count += len(platform_handles)
                 #organization = configuration_data['organizations'][organization_id]
                 #platform_handles = [platform['platform_handle'] for platform in organization['platforms']]
-                if remote_debug:
-                    platform_handles = ['ccrab.1866riverviewave.air']
                 for platform_handle in platform_handles:
                     start_date = default_start_date
                     platform = organization.get_platform(platform_handle)
