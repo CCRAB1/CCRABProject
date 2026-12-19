@@ -234,7 +234,7 @@ def purple_air_processing():
                 logger.info(f"Processing organization: {organization.short_name} with platforms: {platform_handles}")
 
                 platform_count += len(platform_handles)
-
+                est_tz = pytz.timezone('US/Eastern')
                 for platform_handle in platform_handles:
                     start_date = default_start_date
                     logger.info(f"Looking up last record date/time for platform: {platform_handle}")
@@ -263,8 +263,8 @@ def purple_air_processing():
                         #These are the sensors we want to retrieve from PUrple Air API.
                         fields = [obs['source_obs'] for obs in platform.observations if obs['source_active'] == 1]
 
-                        logger.info(f"Getting sensor history for sensor_index {external_indentifier} Start: {start_date}"
-                                    f" End: {end_date} Fields: {fields}")
+                        logger.info(f"Getting sensor history for sensor_index {external_indentifier} Start: {start_date.astimezone(est_tz).strftime('%Y-%m-%d %H:%M:%S')}"
+                                    f" End: {end_date.astimezone(est_tz).strftime('%Y-%m-%d %H:%M:%S')} Fields: {fields}")
                         results = purple_api.get_sensor_history(sensor_index=external_indentifier,
                                                                      start_timestamp=start_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                                                      end_timestamp=end_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -294,7 +294,22 @@ def purple_air_processing():
                                            gap_threshold="3 minutes",
                                            sort_df=True)
                             if not gaps.empty:
-                                logger.warning(f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}")
+                                detected_at = datetime.now(pytz.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                                logger.warning(
+                                    "Found %d data gap(s) longer than 3 minutes for platform %s. File: %s",
+                                    len(gaps), platform_handle, output_file,
+                                )
+                                for _, gap_row in gaps.iterrows():
+                                    gap_end = gap_row["time_stamp"]
+                                    gap_start = gap_end - gap_row["gap"]
+                                    logger.warning(
+                                        "Data gap for platform %s: %s to %s (UTC); elapsed time: %s. Detected at: %s",
+                                        platform_handle,
+                                        gap_start.strftime("%Y-%m-%d %H:%M:%S"),
+                                        gap_end.strftime("%Y-%m-%d %H:%M:%S"),
+                                        gap_row["gap"],
+                                        detected_at,
+                                    )
                             else:
                                 logger.info(f"No gaps found for platform: {platform_handle} File: {output_file}")
                             '''
