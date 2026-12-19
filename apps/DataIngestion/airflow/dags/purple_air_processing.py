@@ -237,6 +237,7 @@ def purple_air_processing():
                 for platform_handle in platform_handles:
                     start_date = default_start_date
                     platform = organization.get_platform(platform_handle)
+                    logger.info(f"Looking up last record date/time for platform: {platform_handle}")
                     external_indentifier = platform.properties['external_identifier']
                     #Let's get the latest date in the database then build our start/end dates for query from there.
                     latest_m_date = (
@@ -688,6 +689,7 @@ def purple_air_processing():
                     platform_handle = platform.platform_handle
                     platform_fetch_info = platform_files_information.get(platform_handle, [])
                     if not platform_fetch_info:
+                        logger.warning(f"No platform fetch info found for platform: {platform_handle}")
                         continue
                     skipped_intervals = 0
                     missing_pm25 = 0
