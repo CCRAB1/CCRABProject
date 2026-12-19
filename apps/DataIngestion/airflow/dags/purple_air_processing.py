@@ -231,13 +231,14 @@ def purple_air_processing():
 
             for organization in org_list:
                 platform_handles = organization.list_platform_handles()
+                logger.info(f"Processing organization: {organization.short_name} with platforms: {platform_handles}")
+
                 platform_count += len(platform_handles)
-                #organization = configuration_data['organizations'][organization_id]
-                #platform_handles = [platform['platform_handle'] for platform in organization['platforms']]
+
                 for platform_handle in platform_handles:
                     start_date = default_start_date
-                    platform = organization.get_platform(platform_handle)
                     logger.info(f"Looking up last record date/time for platform: {platform_handle}")
+                    platform = organization.get_platform(platform_handle)
                     external_indentifier = platform.properties['external_identifier']
                     #Let's get the latest date in the database then build our start/end dates for query from there.
                     latest_m_date = (
