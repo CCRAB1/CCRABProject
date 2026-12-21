@@ -1,32 +1,33 @@
-import os
-import logging
-import pendulum
 import csv
-import time
-from airflow.sdk import dag, task, Variable
-from typing import Dict, Any, List
-from pathlib import Path
 import json
+import logging
+import os
+import time
+from datetime import datetime, timedelta
+from math import ceil
+from math import floor as math_floor
+from pathlib import Path
+from typing import Any, Dict, List
 from urllib.parse import urlparse
-from math import ceil, floor as math_floor
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
+import pendulum
 import pytz
-from django.db import transaction
+from airflow.sdk import Variable, dag, task
+from datautilities.ccrab_api.client import CCRABAuthenticationError, CCRABRestClient
+from datautilities.epa.epa_calculations import apply_epa_correction, calculate_aqi
 from datautilities.purple_air_api.PurpleAPIWrapper import (
     PurpleAirClient,
 )
-from datautilities.epa.epa_calculations import apply_epa_correction, calculate_aqi
-from packages.data_utilities import data_gap_check, load_config_file
-from packages.django_setup import setup_django, close_django_connections
-from datautilities.ccrab_api.client import CCRABRestClient, CCRABAuthenticationError
-from observationsdatabase.xenia_obs_map import Organization, Platform
-from packages.archiving import zip_directory_relative, add_to_archive_zip
+from django.db import transaction
 from ioos_qc.config import QcConfig
+from ioos_qc.results import collect_results
 from ioos_qc.streams import PandasStream
-from ioos_qc.results import CollectedResult, collect_results
-import pandas as pd
+from observationsdatabase.xenia_obs_map import Organization, Platform
+from packages.archiving import add_to_archive_zip, zip_directory_relative
+from packages.data_utilities import data_gap_check, load_config_file
+from packages.django_setup import close_django_connections, setup_django
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
@@ -85,9 +86,9 @@ def purple_air_processing():
             #Get the access token to use for the API calls.
             try:
                 ccrab_token = ccrab_api.obtain_token(username=ccrab_user, password=ccrab_pwd)
-            except CCRABAuthenticationError as e:
+            except CCRABAuthenticationError:
                 logger.error(
-                    f"Unable to authenticate with CCRAB API. Attempting to create a new token."
+                    "Unable to authenticate with CCRAB API. Attempting to create a new token."
                 )
                 ccrab_api.register_user(username=ccrab_user, password=ccrab_pwd)
             organizations_setup = ccrab_api.platform_configuration(data_source='purple_air')
@@ -1089,7 +1090,7 @@ def purple_air_processing():
             logger.info(f"Finished archiving files in {zipped_file}")
 
 
-            logger.info(f"Completed archiving data files.")
+            logger.info("Completed archiving data files.")
         except Exception as e:
             logger.exception(e)
             raise e

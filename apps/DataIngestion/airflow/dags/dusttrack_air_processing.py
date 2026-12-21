@@ -1,30 +1,29 @@
-import os
-import logging
-import pendulum
 import csv
-import time
-from io import StringIO
-from airflow.sdk import dag, task, Variable
-from airflow.task.trigger_rule import TriggerRule
-from typing import Dict, Any, List, Optional
-from pathlib import Path
 import json
+import logging
+import os
+import time
+from datetime import datetime, timedelta, timezone
+from io import StringIO
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-from datetime import datetime, timedelta, timezone
-from django.db import IntegrityError, transaction
+import pandas as pd
+import pendulum
+from airflow.sdk import Variable, dag, task
+from airflow.task.trigger_rule import TriggerRule
+from datautilities.ccrab_api.client import CCRABAuthenticationError, CCRABRestClient
+from datautilities.database.xenia_obs_map import Organization, Platform
 from datautilities.environet_api.client import EnvironetAPIClient
 from datautilities.environet_api.models import DataPoint
-
 from datautilities.epa.epa_calculations import apply_epa_correction
-from packages.django_setup import setup_django, close_django_connections
-from datautilities.ccrab_api.client import CCRABRestClient, CCRABAuthenticationError
-from datautilities.database.xenia_obs_map import Organization, Platform
-from packages.archiving import archive_file, zip_files
+from django.db import IntegrityError, transaction
 from ioos_qc.config import QcConfig
+from ioos_qc.results import collect_results
 from ioos_qc.streams import PandasStream
-from ioos_qc.results import CollectedResult, collect_results
-import pandas as pd
+from packages.archiving import archive_file, zip_files
+from packages.django_setup import close_django_connections, setup_django
 from pint import UnitRegistry
 
 logger = logging.getLogger(__name__)
@@ -77,9 +76,9 @@ def dusttrack_air_processing():
             #Get the access token to use for the API calls.
             try:
                 ccrab_token = ccrab_api.obtain_token(username=ccrab_user, password=ccrab_pwd)
-            except CCRABAuthenticationError as e:
+            except CCRABAuthenticationError:
                 logger.error(
-                    f"Unable to authenticate with CCRAB API. Attempting to create a new token."
+                    "Unable to authenticate with CCRAB API. Attempting to create a new token."
                 )
                 ccrab_api.register_user(username=ccrab_user, password=ccrab_pwd)
             organizations_setup = ccrab_api.platform_configuration(data_source='environet')
@@ -590,7 +589,7 @@ def dusttrack_air_processing():
         base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./")) / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY"))
 
         archive_directory.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Starting archive_task with config file.")
+        logger.info("Starting archive_task with config file.")
         process_run_time = datetime.now()
 
         raw_data_archive_directory = archive_directory / Variable.get("RAW_DATA_DIRECTORY")
@@ -649,7 +648,7 @@ def dusttrack_air_processing():
         except Exception as e:
             logger.error(f"Unable to zip directory: {archive_directory}")
         '''
-        logger.info(f"Completed archiving data files.")
+        logger.info("Completed archiving data files.")
         return
 
     def archive_and_zip(file_list: [], directory_to_process: Path, archive_directory: Path, process_run_time: datetime) -> None:
@@ -659,12 +658,12 @@ def dusttrack_air_processing():
             logger.info(f"Archiving file: {file}")
             try:
                 archive_file(Path(file), directory_to_process, process_run_time)
-            except Exception as e:
+            except Exception:
                 logger.error(f"Unable to archive file: {file}")
         logger.info(f"Zipping directory: {archive_directory}")
         try:
             zip_files(directory_to_process)
-        except Exception as e:
+        except Exception:
             logger.error(f"Unable to zip directory: {archive_directory}")
         return
 

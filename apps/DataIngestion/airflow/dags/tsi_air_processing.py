@@ -1,34 +1,38 @@
-import os
-import logging
-import pendulum
 import csv
-import time
-
-from airflow.sdk import dag, task, Variable, get_current_context
-from airflow.providers.smtp.notifications.smtp import send_smtp_notification
-from typing import Dict, Any
-from pathlib import Path
-from urllib.parse import urlparse
 import json
-import ijson
+import logging
+import os
+import time
 from datetime import datetime, timedelta
 from html import escape
-import pytz
+from pathlib import Path
+from typing import Any, Dict
+from urllib.parse import urlparse
 
-from django.db import transaction
-
-from datautilities.ccrab_api.client import CCRABAuthenticationError, CCRABRestClient
-from datautilities.tsi_api.client import TSIExternalAPIClient, CSV_ACCEPT, JSON_ACCEPT, FLAT_TELEMETRY_FIELDS
-
-from packages.data_utilities import data_gap_check, load_config_file, notify_processing_failures
-from packages.django_setup import setup_django, close_django_connections
-from packages.archiving import zip_directory_relative, add_to_archive_zip
-
-from observationsdatabase.xenia_obs_map import Organization, Platform
-from ioos_qc.config import QcConfig
-from ioos_qc.streams import PandasStream
-from ioos_qc.results import CollectedResult, collect_results
+import ijson
 import pandas as pd
+import pendulum
+import pytz
+from airflow.providers.smtp.notifications.smtp import send_smtp_notification
+from airflow.sdk import Variable, dag, get_current_context, task
+from datautilities.ccrab_api.client import CCRABAuthenticationError, CCRABRestClient
+from datautilities.tsi_api.client import (
+    FLAT_TELEMETRY_FIELDS,
+    TSIExternalAPIClient,
+)
+from django.db import transaction
+from ioos_qc.config import QcConfig
+from ioos_qc.results import collect_results
+from ioos_qc.streams import PandasStream
+from observationsdatabase.xenia_obs_map import Organization, Platform
+from packages.archiving import add_to_archive_zip, zip_directory_relative
+from packages.data_utilities import (
+    data_gap_check,
+    load_config_file,
+    notify_processing_failures,
+)
+from packages.django_setup import close_django_connections, setup_django
+
 #REMOTE_DEBUG = Variable.get("REMOTE_DEBUG", default=False)
 REMOTE_DEBUG=False
 if REMOTE_DEBUG:
@@ -80,9 +84,9 @@ def tsi_processing():
             #Get the access token to use for the API calls.
             try:
                 ccrab_token = ccrab_api.obtain_token(username=ccrab_user, password=ccrab_pwd)
-            except CCRABAuthenticationError as e:
+            except CCRABAuthenticationError:
                 logger.error(
-                    f"Unable to authenticate with CCRAB API. Attempting to create a new token."
+                    "Unable to authenticate with CCRAB API. Attempting to create a new token."
                 )
                 ccrab_api.register_user(username=ccrab_user, password=ccrab_pwd)
             organizations_setup = ccrab_api.platform_configuration(data_source='tsi_blue_sky')
@@ -711,7 +715,7 @@ def tsi_processing():
             logger.info(f"Finished archiving files in {zipped_file}")
 
 
-            logger.info(f"Completed archiving data files.")
+            logger.info("Completed archiving data files.")
         except Exception as e:
             logger.exception(e)
             raise e

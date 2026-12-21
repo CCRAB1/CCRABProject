@@ -1,8 +1,10 @@
 import logging
-from observationsdatabase.xenia_alchemy import xenia_alchemy, build_pg_connection_string
+
+from observationsdatabase.xenia_alchemy import build_pg_connection_string, xenia_alchemy
+
 #from observationsdatabase.xenia_obs_map import Organization, Platform, ObsMap
 from observationsdatabase.xenia_utility_functions import check_platform
-from observationsdatabase.XeniaTables import platform, organization
+from observationsdatabase.XeniaTables import organization, platform
 
 logger = logging.getLogger(__name__)
 

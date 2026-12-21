@@ -1,5 +1,6 @@
 import os
 
+
 def maybe_attach_debugger():
     if os.getenv("AIRFLOW_REMOTE_DEBUG", "False").lower() not in {"1", "true", "yes"}:
         return

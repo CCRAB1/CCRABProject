@@ -1,14 +1,14 @@
-import os
 import logging
-import pendulum
-from typing import Any, List, Dict
+import os
+from datetime import datetime
 from pathlib import Path
 
-from airflow.sdk import dag, task, Variable
-from datetime import datetime
-import pytz
+import pendulum
+from airflow.sdk import Variable, dag, task
 from packages.archiving import zip_directory_relative
-from packages.data_utilities import notify_processing_success, notify_processing_failures
+from packages.data_utilities import (
+    notify_processing_success,
+)
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)

@@ -1,10 +1,11 @@
-from pathlib import Path
-import os
-import glob
 import logging
+import os
+import shutil
 import zipfile
 from datetime import datetime
-import shutil
+from pathlib import Path
+
+
 def archive_file(source_filename: Path, archive_directory: Path, now_time: datetime):
     logger = logging.getLogger()
     try:

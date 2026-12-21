@@ -1,9 +1,11 @@
-import pandas as pd
-from pathlib import Path
 import json
 import logging
-from typing import Dict, Any, List
-from observationsdatabase.xenia_obs_map import Organization, Platform
+from pathlib import Path
+from typing import Any, Dict, List
+
+import pandas as pd
+from observationsdatabase.xenia_obs_map import Organization
+
 
 def load_config_file(configuration_file: Path) -> List[Any]:
     '''
@@ -84,8 +86,8 @@ def notify_processing(stage: str, messages: list[str], success: bool = False) ->
 
     outcome = "success" if success else "failure"
     try:
-        from airflow.sdk import get_current_context
         from airflow.providers.smtp.notifications.smtp import send_smtp_notification
+        from airflow.sdk import get_current_context
 
         context = get_current_context()
         dag = context["dag"]

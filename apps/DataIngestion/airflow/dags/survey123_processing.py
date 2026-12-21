@@ -1,23 +1,26 @@
-import logging
-import os
-import pendulum
-from airflow.sdk import dag, task, Variable
-from typing import Dict, Any
-from string import Template
-from pathlib import Path
 import json
+import logging
 from datetime import datetime
-from datautilities.data_models.sampling_data_record import AttachmentModel, AnswerModel, SampleModel
-from datautilities.data_models.sample_model_converters_class import Converters
-from observationsdatabase.xenia_alchemy import xenia_alchemy, build_pg_connection_string
-from sqlalchemy import exc
-import requests
-from ioos_qc.config import QcConfig
-from ioos_qc.streams import PandasStream
-from ioos_qc.results import CollectedResult, collect_results
+from pathlib import Path
+from string import Template
+from typing import Any, Dict
+
 import pandas as pd
-from observationsdatabase.xenia_alchemy import xenia_alchemy
+import pendulum
+import requests
+from airflow.sdk import Variable, dag, task
+from datautilities.data_models.sample_model_converters_class import Converters
+from datautilities.data_models.sampling_data_record import (
+    AnswerModel,
+    AttachmentModel,
+    SampleModel,
+)
+from ioos_qc.config import QcConfig
+from ioos_qc.results import collect_results
+from ioos_qc.streams import PandasStream
+from observationsdatabase.xenia_alchemy import build_pg_connection_string, xenia_alchemy
 from observationsdatabase.XeniaTables import sample, sample_answer, sample_attachment
+from sqlalchemy import exc
 
 #logging.basicConfig(level=logging.DEBUG)
 #requests_log = logging.getLogger("requests")
@@ -312,7 +315,7 @@ def survey123_processing():
                         sample_row.attachments = attachment_rows
                         try:
                             xenia_db.add_rec(sample_row, True)
-                        except exc.IntegrityError as e:
+                        except exc.IntegrityError:
                             logger.debug(f"Duplicate record: {sample_rec.name} in database, not committed.")
                 except Exception as e:
                     raise e

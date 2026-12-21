@@ -1,17 +1,17 @@
-import os
 import logging
-import pendulum
-from typing import Any, List, Dict
-from pathlib import Path
-
-from airflow.sdk import dag, task, Variable
-from airflow.utils.email import send_email
-import pandas as pd
+import os
 from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List
+
+import pandas as pd
+import pendulum
 import pytz
-from packages.django_setup import setup_django, close_django_connections
-from mako.template import Template
+from airflow.sdk import Variable, dag, task
+from airflow.utils.email import send_email
 from mako import exceptions as makoExceptions
+from mako.template import Template
+from packages.django_setup import close_django_connections, setup_django
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
@@ -105,7 +105,7 @@ def check_data_flow():
 
             setup_django()
             from django.db import transaction
-            from django.db.models import OuterRef, Subquery, F
+            from django.db.models import F, OuterRef, Subquery
             from platforms_app.models import Multi_obs, Platform, Platform_status
 
             # Build a correlated scalar subquery that returns one timestamp for
@@ -365,9 +365,9 @@ def check_data_flow():
         current_dag = context["dag"]
 
         setup_django()
-        from platforms_app.models import Platform_status
         from django.db.models import DateTimeField, ExpressionWrapper, F, Q
         from django.db.models.functions import Now
+        from platforms_app.models import Platform_status
 
         def write_output_file(output_file_name: Path, run_date: datetime, site_data_list: []):
             try:
@@ -376,7 +376,7 @@ def check_data_flow():
                                                             site_data_list=site_data_list)
                     report_out_file.write(results_report)
                     return results_report
-            except TypeError as e:
+            except TypeError:
                 logger.exception(makoExceptions.text_error_template().render())
             except (IOError, AttributeError, Exception) as e:
                 logger.exception(e)

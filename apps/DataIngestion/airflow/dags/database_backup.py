@@ -1,11 +1,14 @@
-import os
 import logging
-import pendulum
-from airflow.sdk import dag, task, Variable
+import os
 import subprocess
-from pathlib import Path
 from datetime import datetime, timedelta
-from packages.data_utilities import notify_processing_success, notify_processing_failures
+from pathlib import Path
+
+import pendulum
+from airflow.sdk import Variable, dag, task
+from packages.data_utilities import (
+    notify_processing_success,
+)
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
