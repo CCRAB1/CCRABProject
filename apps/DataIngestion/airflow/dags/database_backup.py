@@ -13,7 +13,7 @@ from packages.data_utilities import (
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
 
-#remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
+# remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
 remote_debug = "False"
 if remote_debug == "True":
     import pydevd_pycharm
@@ -28,12 +28,13 @@ if remote_debug == "True":
     )
 
 default_args = {
-    'owner': 'airflow',
-    'email': ['ChiefDan@gmail.com'],
-    'email_on_failure': True,
-    'email_on_retry': False,
-    'start_date': pendulum.datetime(2026, 1, 1, tz="UTC")
+    "owner": "airflow",
+    "email": ["ChiefDan@gmail.com"],
+    "email_on_failure": True,
+    "email_on_retry": False,
+    "start_date": pendulum.datetime(2026, 1, 1, tz="UTC"),
 }
+
 
 @dag(
     dag_id="database_backup",
@@ -44,7 +45,7 @@ default_args = {
     default_args=default_args,
 )
 def database_backup():
-    '''
+    """
     @task(
         retries=2,
         retry_delay=timedelta(minutes=5),
@@ -111,7 +112,8 @@ def database_backup():
 
             temporary_file.replace(output_file)
             return str(output_file)
-    '''
+    """
+
     @task(
         retries=2,
         retry_delay=timedelta(minutes=5),
@@ -121,7 +123,6 @@ def database_backup():
         from airflow.sdk import get_current_context
 
         logger.info("Starting ccrabdb_backup database backup.")
-
 
         database_name = os.environ.get("DATABASE_NAME", default=None)
         database_user = os.environ.get("DATABASE_USER", default=None)
@@ -143,7 +144,7 @@ def database_backup():
             env = os.environ.copy()
             env["PGPASSWORD"] = database_password
 
-            args =  [
+            args = [
                 "/usr/lib/postgresql/16/bin/pg_dump",
                 f"--host={database_host}",
                 f"--port={database_port}",
@@ -152,8 +153,8 @@ def database_backup():
                 f"--dbname={database_name}",
                 "--format=custom",
                 "--compress=9",
-                f"--file={temporary_file}"
-             ]
+                f"--file={temporary_file}",
+            ]
             result = subprocess.run(
                 args,
                 env=env,
@@ -184,12 +185,10 @@ def database_backup():
         retry_delay=timedelta(minutes=5),
         trigger_rule="all_done",
     )
-
     def airflow_backup():
         from airflow.sdk import get_current_context
 
         logger.info("Starting airflow_backup database backup.")
-
 
         database_name = os.environ.get("AIRFLOW_DB_NAME", default=None)
         database_user = os.environ.get("AIRFLOW_DB_USER", default=None)
@@ -211,7 +210,7 @@ def database_backup():
             env = os.environ.copy()
             env["PGPASSWORD"] = database_password
 
-            args =  [
+            args = [
                 "/usr/lib/postgresql/16/bin/pg_dump",
                 f"--host={database_host}",
                 f"--port={database_port}",
@@ -220,8 +219,8 @@ def database_backup():
                 f"--dbname={database_name}",
                 "--format=custom",
                 "--compress=9",
-                f"--file={temporary_file}"
-             ]
+                f"--file={temporary_file}",
+            ]
             result = subprocess.run(
                 args,
                 env=env,
@@ -246,7 +245,6 @@ def database_backup():
 
             temporary_file.replace(output_file)
             return str(output_file)
-
 
     @task()
     def cleanup_old_backups():
@@ -279,7 +277,7 @@ def database_backup():
             ],
         )
 
-    '''
+    """
     schemas = ["django", "platforms", "projects"]
 
     previous_task = None
@@ -293,7 +291,7 @@ def database_backup():
             previous_task >> current_task
 
         previous_task = current_task
-    '''
+    """
     ccrabdb = ccrabdb_backup()
     airflow = airflow_backup()
     cleanup = cleanup_old_backups()
@@ -302,4 +300,6 @@ def database_backup():
 
     ccrabdb >> airflow >> cleanup
     cleanup >> notification
+
+
 database_backup()

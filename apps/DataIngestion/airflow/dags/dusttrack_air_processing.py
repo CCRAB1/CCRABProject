@@ -29,7 +29,7 @@ from pint import UnitRegistry
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
 
-#remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
+# remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
 remote_debug = "False"
 if remote_debug == "True":
     import pydevd_pycharm
@@ -50,44 +50,52 @@ if remote_debug == "True":
     max_active_runs=1,
     start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
     catchup=False,
-    tags=["dusttrack","ccrab"],
+    tags=["dusttrack", "ccrab"],
 )
 def dusttrack_air_processing():
 
     @task()
     def get_configuration() -> str:
         try:
-
-            #maybe_attach_debugger()
+            # maybe_attach_debugger()
 
             logger.info("Retrieving configuration")
             now_time = datetime.today()
-            base_directory = Path(Variable.get("BASE_PROCESSING_DIRECTORY")) / Variable.get("ENVIRONET_WORKING_DIRECTORY") / "config"
+            base_directory = (
+                Path(Variable.get("BASE_PROCESSING_DIRECTORY"))
+                / Variable.get("ENVIRONET_WORKING_DIRECTORY")
+                / "config"
+            )
             logger.info(f"Base directory: {base_directory}")
-            #Make sure out destination directory exists.
+            # Make sure out destination directory exists.
             base_directory.mkdir(parents=True, exist_ok=True)
-            config_file_path = base_directory / f"environet_config_{now_time.timestamp()}.json"
+            config_file_path = (
+                base_directory / f"environet_config_{now_time.timestamp()}.json"
+            )
             ccrab_base_url = Variable.get("CCRAB_API_URL", None)
-            ccrab_api = CCRABRestClient(base_url=ccrab_base_url,
-                                        verify=get_requests_verify(ccrab_base_url)
-                                        )
+            ccrab_api = CCRABRestClient(
+                base_url=ccrab_base_url, verify=get_requests_verify(ccrab_base_url)
+            )
             ccrab_user = Variable.get("CCRAB_API_USERNAME", None)
             ccrab_pwd = Variable.get("CCRAB_API_USER_PASSWORD", None)
-            #Get the access token to use for the API calls.
+            # Get the access token to use for the API calls.
             try:
-                ccrab_token = ccrab_api.obtain_token(username=ccrab_user, password=ccrab_pwd)
+                ccrab_token = ccrab_api.obtain_token(
+                    username=ccrab_user, password=ccrab_pwd
+                )
             except CCRABAuthenticationError:
                 logger.error(
                     "Unable to authenticate with CCRAB API. Attempting to create a new token."
                 )
                 ccrab_api.register_user(username=ccrab_user, password=ccrab_pwd)
-            organizations_setup = ccrab_api.platform_configuration(data_source='environet')
+            organizations_setup = ccrab_api.platform_configuration(
+                data_source="environet"
+            )
             json.dump(organizations_setup, open(config_file_path, "w"))
         except Exception as e:
             logger.exception(e)
             raise e
         return str(config_file_path)
-
 
     @task()
     def decide_mode(mode: str) -> Dict:
@@ -102,16 +110,22 @@ def dusttrack_air_processing():
         **Outputs:** dict
         """
         # precedence: dagrun.conf -> supplied arg -> Variable -> auto
-        #dag_conf_mode =
+        # dag_conf_mode =
 
         base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-        local_path = base_dir / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY")) / Path(Variable.get("RAW_DATA_DIRECTORY"))
+        local_path = (
+            base_dir
+            / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY"))
+            / Path(Variable.get("RAW_DATA_DIRECTORY"))
+        )
         # If user passes a conf via dag run, Airflow will pass it; we handle via Variable for now.
         if mode is not None:
             requested = mode.lower()
         else:
             requested = Variable.get("ENVIRONET_CSV_PIPELINE_MODE", "auto").lower()
-        assert requested in ("auto", "local", "rest"), "mode must be 'auto', 'local', or 'rest'"
+        assert requested in ("auto", "local", "rest"), (
+            "mode must be 'auto', 'local', or 'rest'"
+        )
 
         local_path.mkdir(parents=True, exist_ok=True)
 
@@ -137,9 +151,9 @@ def dusttrack_air_processing():
         **Outputs:** string
         """
         if mode == "local":
-            return "list_local"     # task_id of the local-listing task
+            return "list_local"  # task_id of the local-listing task
         else:
-            return "fetch_rest"     # task_id of the REST-fetching task
+            return "fetch_rest"  # task_id of the REST-fetching task
 
     @task(task_id="list_local")
     def list_local_files(local_directory: str) -> []:
@@ -156,7 +170,6 @@ def dusttrack_air_processing():
         local_csv_list = list(data_directory.glob("*.csv"))
         return [str(file_path) for file_path in local_csv_list]
 
-
     @task(task_id="fetch_rest")
     def fetch_data_task(config_file_name: Path) -> list[Any]:
         """
@@ -169,24 +182,32 @@ def dusttrack_air_processing():
         saved_data_files = []
         try:
             start_time = time.perf_counter()
-            logger.info(f"Starting fetch_data_task with config file: {config_file_name}")
+            logger.info(
+                f"Starting fetch_data_task with config file: {config_file_name}"
+            )
 
             setup_django()
             from platforms_app.models import Multi_obs
 
             configuration_data = json.load(open(config_file_name))
             org_list = []
-            #Build our org and platform objects.
-            for organization in configuration_data['organizations']:
+            # Build our org and platform objects.
+            for organization in configuration_data["organizations"]:
                 org_list.append(Organization().from_dict(organization))
 
             base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            data_directory = base_dir / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY")) / Path(Variable.get("RAW_DATA_DIRECTORY"))
+            data_directory = (
+                base_dir
+                / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY"))
+                / Path(Variable.get("RAW_DATA_DIRECTORY"))
+            )
             data_directory = Path(data_directory)
             data_directory.mkdir(parents=True, exist_ok=True)
 
-            last_retrieved_record_date = Variable.get("last_retrieved_record_date", "1900-01-01 00:00:00")
-            environet_air_api_key = Variable.get('ENVIRONET_API_KEY', None)
+            last_retrieved_record_date = Variable.get(
+                "last_retrieved_record_date", "1900-01-01 00:00:00"
+            )
+            environet_air_api_key = Variable.get("ENVIRONET_API_KEY", None)
             environet = EnvironetAPIClient(access_token=environet_air_api_key)
 
             platform_count = 0
@@ -197,15 +218,14 @@ def dusttrack_air_processing():
             for organization in org_list:
                 platform_handles = organization.list_platform_handles()
                 platform_count += len(platform_handles)
-                #organization = configuration_data['organizations'][organization_id]
-                #platform_handles = [platform['platform_handle'] for platform in organization['platforms']]
+                # organization = configuration_data['organizations'][organization_id]
+                # platform_handles = [platform['platform_handle'] for platform in organization['platforms']]
                 for platform_handle in platform_handles:
                     platform = organization.get_platform(platform_handle)
-                    external_indentifier = platform.properties['external_identifier']
-                    #Let's the the latest date in the database then build our start/end dates for query from there.
+                    external_indentifier = platform.properties["external_identifier"]
+                    # Let's the the latest date in the database then build our start/end dates for query from there.
                     latest_m_date = (
-                        Multi_obs.objects
-                        .filter(
+                        Multi_obs.objects.filter(
                             platform_handle=platform_handle,
                             m_date__isnull=False,
                         )
@@ -214,31 +234,39 @@ def dusttrack_air_processing():
                         .first()
                     )
                     if latest_m_date is not None:
-                        #Add a minute so we don't get the same record twice.'
+                        # Add a minute so we don't get the same record twice.'
                         start_date = latest_m_date + timedelta(minutes=1)
                     try:
                         # These are the meausrement ids we want to retrieve from Environet API.
-                        measurement_ids = [obs['source_identifier'] for obs in platform.observations]
+                        measurement_ids = [
+                            obs["source_identifier"] for obs in platform.observations
+                        ]
 
-                        logger.info(f"Getting sensor history for device id {external_indentifier} Start: {start_date}"
-                                    f" End: {end_date} MeasurementIDs: {measurement_ids}")
-                        results = environet.get_data_points(data_point_ids=measurement_ids,
-                                                            from_timestamp=start_date.timestamp() * 1000,
-                                                            to_timestamp=end_date.timestamp() * 1000)
+                        logger.info(
+                            f"Getting sensor history for device id {external_indentifier} Start: {start_date}"
+                            f" End: {end_date} MeasurementIDs: {measurement_ids}"
+                        )
+                        results = environet.get_data_points(
+                            data_point_ids=measurement_ids,
+                            from_timestamp=start_date.timestamp() * 1000,
+                            to_timestamp=end_date.timestamp() * 1000,
+                        )
                         file_platform_handle = platform_handle.replace(".", "_")
                         try:
-                            #Let's write a file per observation out.
+                            # Let's write a file per observation out.
                             for data_point in results:
                                 try:
-                                    #Validate the data.
+                                    # Validate the data.
                                     datapoint_obj = DataPoint.model_validate(data_point)
                                 except Exception as e:
                                     logger.exception(e)
                                 else:
-                                    output_file = data_directory / (f"{file_platform_handle}-"
-                                                                    f"{datapoint_obj.id}-"
-                                                                    f"{start_date.strftime('%Y%m%dT%H%M%S')}-"
-                                                                    f"{end_date.strftime('%Y%m%dT%H%M%S')}.json")
+                                    output_file = data_directory / (
+                                        f"{file_platform_handle}-"
+                                        f"{datapoint_obj.id}-"
+                                        f"{start_date.strftime('%Y%m%dT%H%M%S')}-"
+                                        f"{end_date.strftime('%Y%m%dT%H%M%S')}.json"
+                                    )
                                     logger.info(f"Writing to {output_file}")
 
                                     with open(output_file, "w") as out_file_obj:
@@ -250,10 +278,14 @@ def dusttrack_air_processing():
                             raise e
 
                     except Exception as e:
-                        logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
+                        logger.error(
+                            f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})"
+                        )
                         logger.exception(e)
-                        #raise e
-            logger.info(f"Completed fetch_data_task in {time.perf_counter()-start_time} seconds for {platform_count} platforms")
+                        # raise e
+            logger.info(
+                f"Completed fetch_data_task in {time.perf_counter() - start_time} seconds for {platform_count} platforms"
+            )
 
         except Exception as e:
             close_django_connections()
@@ -263,9 +295,10 @@ def dusttrack_air_processing():
 
         return saved_data_files
 
-
     @task()
-    def normalize_headers_task(config_file_name: Path, uncorrected_data_files: []) -> list[Any]:
+    def normalize_headers_task(
+        config_file_name: Path, uncorrected_data_files: []
+    ) -> list[Any]:
         """
         #### normalize_headers_task
         Given a list of the data files, this task normalizes the header columns.
@@ -275,22 +308,27 @@ def dusttrack_air_processing():
         """
         try:
             start_time = time.perf_counter()
-            logger.info(f"Starting normalize_headers_task with config file: {config_file_name}")
+            logger.info(
+                f"Starting normalize_headers_task with config file: {config_file_name}"
+            )
             configuration_data = json.load(open(config_file_name))
 
             base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            header_corrected_directory = base_directory / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY")) / Path(Variable.get("NORMALIZED_HEADER_DIRECTORY"))
-            #Let's make sure the directory exists.
+            header_corrected_directory = (
+                base_directory
+                / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY"))
+                / Path(Variable.get("NORMALIZED_HEADER_DIRECTORY"))
+            )
+            # Let's make sure the directory exists.
             header_corrected_directory.mkdir(parents=True, exist_ok=True)
 
             corrected_file_list = []
             org_list = []
-            #Build our org and platform objects.
-            for organization in configuration_data['organizations']:
+            # Build our org and platform objects.
+            for organization in configuration_data["organizations"]:
                 org_list.append(Organization().from_dict(organization))
 
-
-            #The file names are platform_handle-sensor_id-start_date-end_date.csv
+            # The file names are platform_handle-sensor_id-start_date-end_date.csv
             for file in uncorrected_data_files:
                 file_path = Path(file)
                 file_name_parts = file_path.stem.split("-")
@@ -300,71 +338,100 @@ def dusttrack_air_processing():
                 platform_nfo = None
                 for organization in org_list:
                     logger.info(
-                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}")
+                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}"
+                    )
                     platform_nfo = organization.get_platform(file_platform_handle)
                     if platform_nfo is None:
-                        logger.error(f"Platform {file_platform_handle} not found in list.")
+                        logger.error(
+                            f"Platform {file_platform_handle} not found in list."
+                        )
                     else:
                         break
                 if platform_nfo:
-                    corrected_file = header_corrected_directory / f"{file_path.stem}-corrected.csv"
-                    logger.info(f"Reading source file: {file} Writing corrected file: {corrected_file}")
+                    corrected_file = (
+                        header_corrected_directory / f"{file_path.stem}-corrected.csv"
+                    )
+                    logger.info(
+                        f"Reading source file: {file} Writing corrected file: {corrected_file}"
+                    )
                     with open(file, "r") as json_file_obj:
                         json_data = json.load(json_file_obj)
                         data_points = []
                         header_row = []
-                        header_row.append('m_date')
+                        header_row.append("m_date")
                         datapoint_obj = DataPoint.model_validate(json_data)
                         data_points.append(datapoint_obj)
-                        header_row.append(normalize_header(datapoint_obj.name, platform_nfo))
-                        #Let's determine if we need to convert units.
-                        obs_record = platform_nfo.obs_map.get_by_source(datapoint_obj.name)
+                        header_row.append(
+                            normalize_header(datapoint_obj.name, platform_nfo)
+                        )
+                        # Let's determine if we need to convert units.
+                        obs_record = platform_nfo.obs_map.get_by_source(
+                            datapoint_obj.name
+                        )
                         units_reg = None
                         if obs_record.target_uom != obs_record.source_uom:
                             units_reg = UnitRegistry()
 
                         with open(corrected_file, "w") as corrected_file_obj:
-                            #Write normalized header.
+                            # Write normalized header.
                             csv_writer = csv.writer(corrected_file_obj)
                             csv_writer.writerow(header_row)
                             if datapoint_obj and datapoint_obj.measurements:
-
                                 for measurement in datapoint_obj.measurements:
-                                    dt = datetime.fromtimestamp(measurement.timestamp / 1000.0, tz=timezone.utc)
+                                    dt = datetime.fromtimestamp(
+                                        measurement.timestamp / 1000.0, tz=timezone.utc
+                                    )
                                     dt = dt.strftime("%Y-%m-%dT%H:%M:%S%z")
                                     try:
                                         target_value = measurement.value
                                         if units_reg:
-                                            target_value = units_reg.Quantity(measurement.value, obs_record.source_uom).to(obs_record.target_uom).magnitude
+                                            target_value = (
+                                                units_reg.Quantity(
+                                                    measurement.value,
+                                                    obs_record.source_uom,
+                                                )
+                                                .to(obs_record.target_uom)
+                                                .magnitude
+                                            )
                                     except Exception as e:
                                         logger.exception(e)
                                     value_str = f"{target_value:.2f}"
-                                    row = [dt,value_str]
+                                    row = [dt, value_str]
                                     csv_writer.writerow(row)
                                 corrected_file_list.append(str(corrected_file))
                             else:
                                 logger.error(f"No measurement data in: {file}")
         except Exception as e:
             raise e
-        logger.info(f"Completed normalize_headers_task in {time.perf_counter()-start_time} seconds")
+        logger.info(
+            f"Completed normalize_headers_task in {time.perf_counter() - start_time} seconds"
+        )
         return corrected_file_list
 
     @task()
-    def ancillary_calculations(config_file_name: Path, normalized_header_files: []) -> list[Any]:
+    def ancillary_calculations(
+        config_file_name: Path, normalized_header_files: []
+    ) -> list[Any]:
         try:
             start_time = time.perf_counter()
-            logger.info(f"Starting ancillary_calculations with config file: {config_file_name}")
+            logger.info(
+                f"Starting ancillary_calculations with config file: {config_file_name}"
+            )
             configuration_data = json.load(open(config_file_name))
 
             base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            epa_corrected_directory = base_directory / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY")) / Path(Variable.get("EPA_CORRECTED_DIRECTORY"))
-            #Let's make sure the directory exists.
+            epa_corrected_directory = (
+                base_directory
+                / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY"))
+                / Path(Variable.get("EPA_CORRECTED_DIRECTORY"))
+            )
+            # Let's make sure the directory exists.
             epa_corrected_directory.mkdir(parents=True, exist_ok=True)
 
             corrected_file_list = []
             organizations_setup = []
-            #Build our org and platform objects.
-            for organization in configuration_data['organizations']:
+            # Build our org and platform objects.
+            for organization in configuration_data["organizations"]:
                 organizations_setup.append(Organization().from_dict(organization))
 
             for normalized_file in normalized_header_files:
@@ -376,39 +443,59 @@ def dusttrack_air_processing():
                 platform_nfo = None
                 for organization in organizations_setup:
                     logger.info(
-                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}")
+                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}"
+                    )
                     platform_nfo = organization.get_platform(file_platform_handle)
                     if platform_nfo is None:
-                        logger.error(f"Platform {file_platform_handle} not found in list.")
+                        logger.error(
+                            f"Platform {file_platform_handle} not found in list."
+                        )
                     else:
                         break
                 if platform_nfo is not None:
                     if file_path.stem.find("corrected") != -1:
-                        corrected_filename = file_path.stem.replace("corrected", "epa_corrected")
+                        corrected_filename = file_path.stem.replace(
+                            "corrected", "epa_corrected"
+                        )
                     else:
                         corrected_filename = f"{file_path.stem}-epa_corrected.csv"
-                    corrected_file = epa_corrected_directory / f"{corrected_filename}.csv"
-                    logger.info(f"Reading source file: {normalized_file} Writing corrected file: {corrected_file}")
+                    corrected_file = (
+                        epa_corrected_directory / f"{corrected_filename}.csv"
+                    )
+                    logger.info(
+                        f"Reading source file: {normalized_file} Writing corrected file: {corrected_file}"
+                    )
                     with open(normalized_file, "r") as csv_file_obj:
                         csv_reader = csv.reader(csv_file_obj)
                         with open(corrected_file, "w") as corrected_file_obj:
                             csv_writer = csv.writer(corrected_file_obj)
-                            humidity_a_ndx = humidity_b_ndx = pm25_cf1_a_ndx = pm25_cf1_b_ndx = None
+                            humidity_a_ndx = humidity_b_ndx = pm25_cf1_a_ndx = (
+                                pm25_cf1_b_ndx
+                            ) = None
                             for row_number, row in enumerate(csv_reader):
                                 if row_number == 0:
-                                    #Get the column indexes for the pm2.5 cf obs and humidty so we can calc the
-                                    #epa aqi. We have to have at least the relative_humidity_1 and pm2.5_cf_1_1.
-                                    if "relative_humidity_1" in row and "pm2.5_cf_1_1" in row:
-                                        humidity_a_ndx = row.index("relative_humidity_1")
+                                    # Get the column indexes for the pm2.5 cf obs and humidty so we can calc the
+                                    # epa aqi. We have to have at least the relative_humidity_1 and pm2.5_cf_1_1.
+                                    if (
+                                        "relative_humidity_1" in row
+                                        and "pm2.5_cf_1_1" in row
+                                    ):
+                                        humidity_a_ndx = row.index(
+                                            "relative_humidity_1"
+                                        )
                                         pm25_cf1_a_ndx = row.index("pm2.5_cf_1_1")
                                         if "relative_humidity_2" in row:
-                                            humidity_b_ndx = row.index("relative_humidity_2")
+                                            humidity_b_ndx = row.index(
+                                                "relative_humidity_2"
+                                            )
                                         if "pm2.5_cf_1_2" in row:
                                             pm25_cf1_b_ndx = row.index("pm2.5_cf_1_2")
                                     else:
-                                        logger.error(f"Missing relative_humidity_1 or pm2.5_cf_1_1 in header: {row}")
+                                        logger.error(
+                                            f"Missing relative_humidity_1 or pm2.5_cf_1_1 in header: {row}"
+                                        )
                                     row.append("pm2.5_EPAc_1")
-                                    #Write new header back out.
+                                    # Write new header back out.
                                     csv_writer.writerow(row)
 
                                 else:
@@ -419,13 +506,20 @@ def dusttrack_air_processing():
                                         if humidity_b_ndx and pm25_cf1_b_ndx:
                                             humidity_b = float(row[humidity_b_ndx])
                                             pm25_cf1_b = float(row[pm25_cf1_b_ndx])
-                                        epa_corrected = apply_epa_correction(pm25_cf1_a, humidity_a, pm25_cf1_b, humidity_b)
+                                        epa_corrected = apply_epa_correction(
+                                            pm25_cf1_a,
+                                            humidity_a,
+                                            pm25_cf1_b,
+                                            humidity_b,
+                                        )
                                         row.append(f"{epa_corrected:.2f}")
                                     else:
                                         row.append("")
                                     csv_writer.writerow(row)
                         corrected_file_list.append(str(corrected_file))
-            logger.info(f"Finished ancillary_calculations in {time.perf_counter()-start_time} seconds")
+            logger.info(
+                f"Finished ancillary_calculations in {time.perf_counter() - start_time} seconds"
+            )
 
         except Exception as e:
             raise e
@@ -444,7 +538,7 @@ def dusttrack_air_processing():
         **Outputs:** list[]
         """
         qaqc_directory = config.get("qaqc_data_directory", None)
-        qc_config = CONFIG.get("qaqc", None)['config']
+        qc_config = CONFIG.get("qaqc", None)["config"]
         if qaqc_directory is not None:
             qaqc_directory = Path(qaqc_directory)
             qaqc_directory.mkdir(parents=True, exist_ok=True)
@@ -457,21 +551,21 @@ def dusttrack_air_processing():
             try:
                 test_df = pd.read_csv(data_file)
 
-                #The survey data is not a flat file format, so we have to use the key to get the row we want,
-                #then we use the numeric field.
+                # The survey data is not a flat file format, so we have to use the key to get the row we want,
+                # then we use the numeric field.
                 p_df = PandasStream(test_df)
                 runner = list(p_df.run(qc))
                 results = collect_results(runner, how="list")
 
-                #We want to create a new data frame with our QCQC results.
+                # We want to create a new data frame with our QCQC results.
                 for result in results:
-                    test_df[f"F_{result.stream_id}"] =result.results
+                    test_df[f"F_{result.stream_id}"] = result.results
 
                 src_path = Path(data_file)
                 qaqc_filename = qaqc_directory / f"{src_path.name}-qaqc.csv"
                 logger.info(f"Writing qaqc file: {qaqc_filename}")
                 test_df.to_csv(qaqc_filename, index=False)
-                #Now we save the QAQCd data records to file.
+                # Now we save the QAQCd data records to file.
                 qaqcd_files.append(str(qaqc_filename))
             except Exception as e:
                 raise e
@@ -479,18 +573,25 @@ def dusttrack_air_processing():
 
     @task()
     def save_to_database_task(config_file_name: Path, file_list: []):
-        #Grab the database connection parameters from the Airflow variables.
-        TASK_LOG_INSERTS = Variable.get("ENVIRONET_TASK_LOG_INSERTS", deserialize_json=True, default=0)
-        BULK_INSERT_FILE_SIZE = Variable.get("ENVIRONET_BULK_INSERT_FILE_SIZE", deserialize_json=True, default=1000000)
-        CHUNK_SIZE = Variable.get("ENVIRONET_CHUNK_SIZE", deserialize_json=True, default=1000)
+        # Grab the database connection parameters from the Airflow variables.
+        TASK_LOG_INSERTS = Variable.get(
+            "ENVIRONET_TASK_LOG_INSERTS", deserialize_json=True, default=0
+        )
+        BULK_INSERT_FILE_SIZE = Variable.get(
+            "ENVIRONET_BULK_INSERT_FILE_SIZE", deserialize_json=True, default=1000000
+        )
+        CHUNK_SIZE = Variable.get(
+            "ENVIRONET_CHUNK_SIZE", deserialize_json=True, default=1000
+        )
         try:
             setup_django()
 
             from platforms_app.models import Multi_obs
+
             configuration_data = json.load(open(config_file_name))
             organizations_setup = []
             # Build our org and platform objects.
-            for organization in configuration_data['organizations']:
+            for organization in configuration_data["organizations"]:
                 organizations_setup.append(Organization().from_dict(organization))
 
             for file in file_list:
@@ -505,12 +606,11 @@ def dusttrack_air_processing():
                     platform_nfo = organization_nfo.get_platform(file_platform_handle)
                     if platform_nfo is not None:
                         break
-                #Check the file size, if it exceeds
+                # Check the file size, if it exceeds
                 if file_path.stat().st_size >= BULK_INSERT_FILE_SIZE:
-                    #csv_file: Path, db: xenia_alchemy, platform_nfo: Platform, insert_chunk_size: int
+                    # csv_file: Path, db: xenia_alchemy, platform_nfo: Platform, insert_chunk_size: int
                     bulk_insert_to_database(file_path, platform_nfo, CHUNK_SIZE)
                 else:
-
                     with open(file_path, "r") as csv_file_obj:
                         file_start_time = time.perf_counter()
                         row_entry_date = datetime.now()
@@ -520,59 +620,80 @@ def dusttrack_air_processing():
 
                         for row_ndx, row in enumerate(csv_reader):
                             for obs_info in platform_nfo.obs_map:
-                                #We build the name for each column we want which is >target_obs>_<s_order>. The date
-                                #column has been renamed m_date during the normalize task.
+                                # We build the name for each column we want which is >target_obs>_<s_order>. The date
+                                # column has been renamed m_date during the normalize task.
                                 try:
-                                    column_name = f"{obs_info.target_obs}_{obs_info.s_order}"
+                                    column_name = (
+                                        f"{obs_info.target_obs}_{obs_info.s_order}"
+                                    )
                                     if column_name in row:
                                         if obs_info.target_active == 1:
-                                            m_date = row['m_date']
+                                            m_date = row["m_date"]
                                             try:
                                                 val = None
                                                 if len(row[column_name]):
                                                     val = float(row[column_name])
                                             except (ValueError, TypeError) as e:
-                                                logger.error(f"Unable to process row: {row}({row_ndx}) Value: {row[column_name]}")
+                                                logger.error(
+                                                    f"Unable to process row: {row}({row_ndx}) Value: {row[column_name]}"
+                                                )
                                                 logger.exception(e)
                                             else:
                                                 if TASK_LOG_INSERTS:
-                                                    #if row_ndx % 1000 == 0:
-                                                    logger.info(f"Adding record: {platform_nfo.platform_handle} Date: {m_date}"
-                                                                f" Value: {val} Sensor: {obs_info.target_obs}({obs_info.sensor_id}) "
-                                                                f"{obs_info.target_uom}({obs_info.m_type_id}) SOrder: {obs_info.s_order}")
+                                                    # if row_ndx % 1000 == 0:
+                                                    logger.info(
+                                                        f"Adding record: {platform_nfo.platform_handle} Date: {m_date}"
+                                                        f" Value: {val} Sensor: {obs_info.target_obs}({obs_info.sensor_id}) "
+                                                        f"{obs_info.target_uom}({obs_info.m_type_id}) SOrder: {obs_info.s_order}"
+                                                    )
                                                 try:
                                                     with transaction.atomic():
-                                                        obs_rec = Multi_obs.objects.create(row_entry_date=row_entry_date,
-                                                                            platform_handle=platform_nfo.platform_handle,
-                                                                            m_date=m_date,
-                                                                            m_value=val,
-                                                                            sensor_id_id=obs_info.sensor_id,
-                                                                            m_type_id_id=obs_info.m_type_id,
-                                                                            m_lon=platform_nfo.longitude,
-                                                                            m_lat=platform_nfo.latitude)
+                                                        obs_rec = Multi_obs.objects.create(
+                                                            row_entry_date=row_entry_date,
+                                                            platform_handle=platform_nfo.platform_handle,
+                                                            m_date=m_date,
+                                                            m_value=val,
+                                                            sensor_id_id=obs_info.sensor_id,
+                                                            m_type_id_id=obs_info.m_type_id,
+                                                            m_lon=platform_nfo.longitude,
+                                                            m_lat=platform_nfo.latitude,
+                                                        )
                                                 except IntegrityError as e:
-                                                    logger.error(f"Record already exists: {e}")
+                                                    logger.error(
+                                                        f"Record already exists: {e}"
+                                                    )
                                                     duplicate_row_count += 1
                                                 except Exception as e:
-                                                    logger.error(f"Error adding record: {e}")
+                                                    logger.error(
+                                                        f"Error adding record: {e}"
+                                                    )
                                                     logger.exception(e)
                                                     insert_exception_count += 1
                                     else:
-                                        logger.error(f"Column: {column_name} not found in row_ndx: {row_ndx}")
+                                        logger.error(
+                                            f"Column: {column_name} not found in row_ndx: {row_ndx}"
+                                        )
                                 except Exception as e:
                                     close_django_connections()
                                     raise e
-                            logger.info(f"Processed {row_ndx} rows from file: {file} into the database in: "
-                                        f"{time.perf_counter()-file_start_time} seconds")
+                            logger.info(
+                                f"Processed {row_ndx} rows from file: {file} into the database in: "
+                                f"{time.perf_counter() - file_start_time} seconds"
+                            )
 
         except Exception as e:
             close_django_connections()
             raise e
         finally:
             close_django_connections()
+
     # Merge / join task
-    @task(task_id="merge_file_lists", trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS)
-    def merge_file_lists(local_files: Optional[List[str]] = None, rest_files: Optional[List[str]] = None) -> List[str]:
+    @task(
+        task_id="merge_file_lists", trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS
+    )
+    def merge_file_lists(
+        local_files: Optional[List[str]] = None, rest_files: Optional[List[str]] = None
+    ) -> List[str]:
         """
         After branching, only one of local_files/rest_files will be present.
         This merge returns whichever is not None/empty.
@@ -583,41 +704,73 @@ def dusttrack_air_processing():
         return chosen
 
     @task()
-    def archive_task(config_file_name: Path, data_source_files: [], normalized_header_files: [], ancillary_calculations_data_files: []) :
+    def archive_task(
+        config_file_name: Path,
+        data_source_files: [],
+        normalized_header_files: [],
+        ancillary_calculations_data_files: [],
+    ):
         archive_all_files = Variable.get("ARCHIVE_ALL_FILES_IN_DIRECTORY")
-        archive_directory = Path(Variable.get("ARCHIVE_DIRECTORY", default="./")) / Variable.get("ENVIRONET_WORKING_DIRECTORY", default="dusttrack")
-        base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./")) / Path(Variable.get("ENVIRONET_WORKING_DIRECTORY"))
+        archive_directory = Path(
+            Variable.get("ARCHIVE_DIRECTORY", default="./")
+        ) / Variable.get("ENVIRONET_WORKING_DIRECTORY", default="dusttrack")
+        base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./")) / Path(
+            Variable.get("ENVIRONET_WORKING_DIRECTORY")
+        )
 
         archive_directory.mkdir(parents=True, exist_ok=True)
         logger.info("Starting archive_task with config file.")
         process_run_time = datetime.now()
 
-        raw_data_archive_directory = archive_directory / Variable.get("RAW_DATA_DIRECTORY")
+        raw_data_archive_directory = archive_directory / Variable.get(
+            "RAW_DATA_DIRECTORY"
+        )
         raw_data_archive_directory.mkdir(parents=True, exist_ok=True)
         files_to_archive = data_source_files
         if archive_all_files:
             data_directory = base_dir / Path(Variable.get("RAW_DATA_DIRECTORY"))
             files_to_archive = data_directory.glob("*.*")
-        archive_and_zip(files_to_archive, raw_data_archive_directory, archive_directory, process_run_time)
+        archive_and_zip(
+            files_to_archive,
+            raw_data_archive_directory,
+            archive_directory,
+            process_run_time,
+        )
 
-        normalized_data_archive_directory = archive_directory / Variable.get("NORMALIZED_HEADER_DIRECTORY")
+        normalized_data_archive_directory = archive_directory / Variable.get(
+            "NORMALIZED_HEADER_DIRECTORY"
+        )
         normalized_data_archive_directory.mkdir(parents=True, exist_ok=True)
         files_to_archive = normalized_header_files
         if archive_all_files:
-            data_directory = base_dir / Path(Variable.get("NORMALIZED_HEADER_DIRECTORY"))
+            data_directory = base_dir / Path(
+                Variable.get("NORMALIZED_HEADER_DIRECTORY")
+            )
             files_to_archive = data_directory.glob("*.*")
 
-        archive_and_zip(files_to_archive, normalized_data_archive_directory, archive_directory, process_run_time)
+        archive_and_zip(
+            files_to_archive,
+            normalized_data_archive_directory,
+            archive_directory,
+            process_run_time,
+        )
 
-        anicllary_data_archive_directory = archive_directory / Variable.get("EPA_CORRECTED_DIRECTORY")
+        anicllary_data_archive_directory = archive_directory / Variable.get(
+            "EPA_CORRECTED_DIRECTORY"
+        )
         anicllary_data_archive_directory.mkdir(parents=True, exist_ok=True)
         files_to_archive = ancillary_calculations_data_files
         if archive_all_files:
             data_directory = base_dir / Path(Variable.get("EPA_CORRECTED_DIRECTORY"))
             files_to_archive = data_directory.glob("*.*")
-        archive_and_zip(files_to_archive, anicllary_data_archive_directory, archive_directory, process_run_time)
+        archive_and_zip(
+            files_to_archive,
+            anicllary_data_archive_directory,
+            archive_directory,
+            process_run_time,
+        )
 
-        '''
+        """
         logger.info(f"Archiving raw data files: {raw_data_archive_directory}")
 
         for file in data_source_files:
@@ -647,11 +800,16 @@ def dusttrack_air_processing():
             zip_files(normalized_data_archive_directory)
         except Exception as e:
             logger.error(f"Unable to zip directory: {archive_directory}")
-        '''
+        """
         logger.info("Completed archiving data files.")
         return
 
-    def archive_and_zip(file_list: [], directory_to_process: Path, archive_directory: Path, process_run_time: datetime) -> None:
+    def archive_and_zip(
+        file_list: [],
+        directory_to_process: Path,
+        archive_directory: Path,
+        process_run_time: datetime,
+    ) -> None:
         logger.info(f"Archiving data files: {directory_to_process}")
 
         for file in file_list:
@@ -667,13 +825,15 @@ def dusttrack_air_processing():
             logger.error(f"Unable to zip directory: {archive_directory}")
         return
 
-    def bulk_insert_to_database(csv_file: Path, platform_nfo: Platform, insert_chunk_size: int):
-        '''
+    def bulk_insert_to_database(
+        csv_file: Path, platform_nfo: Platform, insert_chunk_size: int
+    ):
+        """
         WHen importing large csv files, for performace we want to use this bulk insert function.
         :param csv_file:
         :param db:
         :return:
-        '''
+        """
         csv_buffer = StringIO()
         buffer_count = 0
         total_inserted = 0
@@ -690,11 +850,13 @@ def dusttrack_air_processing():
                     # column has been renamed m_date during the normalize task.
                     try:
                         column_name = f"{obs_info.target_obs}_{obs_info.s_order}"
-                        m_date = row['m_date']
+                        m_date = row["m_date"]
                         try:
                             val = float(row[column_name])
                         except (ValueError, TypeError) as e:
-                            logger.error(f"Unable to process row: {row}({row_ndx}) Value: {row[column_name]}")
+                            logger.error(
+                                f"Unable to process row: {row}({row_ndx}) Value: {row[column_name]}"
+                            )
                             logger.exception(e)
                         else:
                             # Write to buffer
@@ -727,10 +889,17 @@ def dusttrack_air_processing():
                                 csv_buffer.seek(0)
                                 cursor.copy_from(
                                     csv_buffer,
-                                    'temp_multi_obs',
-                                    sep='\t',
-                                    columns=['row_entry_date', 'm_date', 'm_value',
-                                             'sensor_id', 'm_type_id', 'm_lon', 'm_lat']
+                                    "temp_multi_obs",
+                                    sep="\t",
+                                    columns=[
+                                        "row_entry_date",
+                                        "m_date",
+                                        "m_value",
+                                        "sensor_id",
+                                        "m_type_id",
+                                        "m_lon",
+                                        "m_lat",
+                                    ],
                                 )
 
                                 # Insert from temp to main table with duplicate handling
@@ -750,12 +919,14 @@ def dusttrack_air_processing():
 
                                 rows_inserted = cursor.rowcount
                                 total_inserted += rows_inserted
-                                total_skipped += (buffer_count - rows_inserted)
+                                total_skipped += buffer_count - rows_inserted
 
                                 raw_conn.commit()
                                 cursor.close()
-                                logger.info(f"Inserted {rows_inserted} rows into temp_multi_obs. "
-                                            f"Total skipped: {total_skipped} Total inserted: {total_inserted}")
+                                logger.info(
+                                    f"Inserted {rows_inserted} rows into temp_multi_obs. "
+                                    f"Total skipped: {total_skipped} Total inserted: {total_inserted}"
+                                )
 
                     except Exception as e:
                         raise e
@@ -781,10 +952,17 @@ def dusttrack_air_processing():
                     csv_buffer.seek(0)
                     cursor.copy_from(
                         csv_buffer,
-                        'temp_multi_obs',
-                        sep='\t',
-                        columns=['row_entry_date', 'm_date', 'm_value',
-                                 'sensor_id', 'm_type_id', 'm_lon', 'm_lat']
+                        "temp_multi_obs",
+                        sep="\t",
+                        columns=[
+                            "row_entry_date",
+                            "m_date",
+                            "m_value",
+                            "sensor_id",
+                            "m_type_id",
+                            "m_lon",
+                            "m_lat",
+                        ],
                     )
 
                     cursor.execute("""
@@ -803,11 +981,13 @@ def dusttrack_air_processing():
                     raise e
                 rows_inserted = cursor.rowcount
                 total_inserted += rows_inserted
-                total_skipped += (buffer_count - rows_inserted)
+                total_skipped += buffer_count - rows_inserted
                 raw_conn.commit()
                 cursor.close()
-                logger.info(f"Inserted {rows_inserted} rows into temp_multi_obs. "
-                            f"Total skipped: {total_skipped} Total inserted: {total_inserted}")
+                logger.info(
+                    f"Inserted {rows_inserted} rows into temp_multi_obs. "
+                    f"Total skipped: {total_skipped} Total inserted: {total_inserted}"
+                )
 
     def normalize_header(source_obs_name, platform_nfo: Platform) -> list[Any]:
         corrected_header = []
@@ -838,37 +1018,44 @@ def dusttrack_air_processing():
 
     configuration_file_path = get_configuration()
 
-    #Figure out how we are running. We could be fetching new data from the Purple AIr API, or
-    #we could be processing previous files.
-    mode = Variable.get("ENVIRONET_CSV_PIPELINE_MODE", 'auto')
+    # Figure out how we are running. We could be fetching new data from the Purple AIr API, or
+    # we could be processing previous files.
+    mode = Variable.get("ENVIRONET_CSV_PIPELINE_MODE", "auto")
     run_config = decide_mode(mode)
 
-    branch = branch_on_mode(run_config['mode'])
+    branch = branch_on_mode(run_config["mode"])
 
     configuration_file_path >> run_config >> branch
 
-    #local_file_list = []
-    local_file_list = list_local_files(run_config['directory_to_process'])
+    # local_file_list = []
+    local_file_list = list_local_files(run_config["directory_to_process"])
     remote_file_list = fetch_data_task(configuration_file_path)
     # Wire branch to both candidate tasks. Branch operator expects task ids returned above.
     branch >> local_file_list
     branch >> remote_file_list
 
     # Merge results (merge task has TriggerRule so it runs even when a branch is skipped)
-    csv_files_to_process = merge_file_lists(local_files=local_file_list, rest_files=remote_file_list)
+    csv_files_to_process = merge_file_lists(
+        local_files=local_file_list, rest_files=remote_file_list
+    )
 
-    #We want to correct the headers from the Purple Air fields to our normalized names.
-    normalized_header_data_files = normalize_headers_task(configuration_file_path, csv_files_to_process)
-    '''
+    # We want to correct the headers from the Purple Air fields to our normalized names.
+    normalized_header_data_files = normalize_headers_task(
+        configuration_file_path, csv_files_to_process
+    )
+    """
     ancillary_calculations_data_files = ancillary_calculations(configuration_file_path, normalized_header_data_files)
-    '''
-    #qaqcd_data = qaqc_task(CONFIG, normalized_header_data_files)
-    save_to_database = save_to_database_task(configuration_file_path, normalized_header_data_files)
+    """
+    # qaqcd_data = qaqc_task(CONFIG, normalized_header_data_files)
+    save_to_database = save_to_database_task(
+        configuration_file_path, normalized_header_data_files
+    )
 
-    archive = archive_task(configuration_file_path, csv_files_to_process,
-                           normalized_header_data_files,
-                           [])
-    
+    archive = archive_task(
+        configuration_file_path, csv_files_to_process, normalized_header_data_files, []
+    )
+
     save_to_database >> archive
-dusttrack_air_processing()
 
+
+dusttrack_air_processing()

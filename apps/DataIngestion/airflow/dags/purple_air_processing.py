@@ -32,8 +32,8 @@ from packages.django_setup import close_django_connections, setup_django
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.NOTSET)
 
-#remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
-#remote_debug = bool(Variable.get("DEBUG_PURPLE_AIR", 0))
+# remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
+# remote_debug = bool(Variable.get("DEBUG_PURPLE_AIR", 0))
 remote_debug = "False"
 if remote_debug == "True":
     import pydevd_pycharm
@@ -48,19 +48,20 @@ if remote_debug == "True":
     )
 
 default_args = {
-    'owner': 'airflow',
-    'email': ['ChiefDan@gmail.com'],
-    'email_on_failure': True,
-    'email_on_retry': False,
-    'start_date': pendulum.datetime(2026, 1, 1, tz="UTC")
+    "owner": "airflow",
+    "email": ["ChiefDan@gmail.com"],
+    "email_on_failure": True,
+    "email_on_retry": False,
+    "start_date": pendulum.datetime(2026, 1, 1, tz="UTC"),
 }
+
 
 @dag(
     dag_id="purple_air_processing",
     schedule="*/30 1-23 * * *",
     max_active_runs=1,
     catchup=False,
-    tags=["purpleair","ccrab"],
+    tags=["purpleair", "ccrab"],
     default_args=default_args,
 )
 def purple_air_processing():
@@ -68,36 +69,42 @@ def purple_air_processing():
     @task()
     def get_configuration() -> str:
         try:
-
-            #maybe_attach_debugger()
+            # maybe_attach_debugger()
 
             logger.info("Retrieving configuration")
-            base_directory = Path(Variable.get("BASE_PROCESSING_DIRECTORY")) / "purple_air" / "config"
+            base_directory = (
+                Path(Variable.get("BASE_PROCESSING_DIRECTORY"))
+                / "purple_air"
+                / "config"
+            )
             logger.info(f"Base directory: {base_directory}")
-            #Make sure out destination directory exists.
+            # Make sure out destination directory exists.
             base_directory.mkdir(parents=True, exist_ok=True)
             config_file_path = base_directory / "purple_air_config.json"
             ccrab_base_url = Variable.get("CCRAB_API_URL", None)
-            ccrab_api = CCRABRestClient(base_url=ccrab_base_url,
-                                        verify=get_requests_verify(ccrab_base_url)
-                                        )
+            ccrab_api = CCRABRestClient(
+                base_url=ccrab_base_url, verify=get_requests_verify(ccrab_base_url)
+            )
             ccrab_user = Variable.get("CCRAB_API_USERNAME", None)
             ccrab_pwd = Variable.get("CCRAB_API_USER_PASSWORD", None)
-            #Get the access token to use for the API calls.
+            # Get the access token to use for the API calls.
             try:
-                ccrab_token = ccrab_api.obtain_token(username=ccrab_user, password=ccrab_pwd)
+                ccrab_token = ccrab_api.obtain_token(
+                    username=ccrab_user, password=ccrab_pwd
+                )
             except CCRABAuthenticationError:
                 logger.error(
                     "Unable to authenticate with CCRAB API. Attempting to create a new token."
                 )
                 ccrab_api.register_user(username=ccrab_user, password=ccrab_pwd)
-            organizations_setup = ccrab_api.platform_configuration(data_source='purple_air')
+            organizations_setup = ccrab_api.platform_configuration(
+                data_source="purple_air"
+            )
             json.dump(organizations_setup, open(config_file_path, "w"))
         except Exception as e:
             logger.exception(e)
             raise e
         return str(config_file_path)
-
 
     @task()
     def decide_mode() -> Dict:
@@ -112,13 +119,19 @@ def purple_air_processing():
         **Outputs:** dict
         """
         # precedence: dagrun.conf -> supplied arg -> Variable -> auto
-        #dag_conf_mode =
+        # dag_conf_mode =
 
         base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-        local_path = base_dir / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY")) / Path(Variable.get("RAW_DATA_DIRECTORY"))
+        local_path = (
+            base_dir
+            / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY"))
+            / Path(Variable.get("RAW_DATA_DIRECTORY"))
+        )
         # If user passes a conf via dag run, Airflow will pass it; we handle via Variable for now.
         requested = Variable.get("PURPLE_AIR_CSV_PIPELINE_MODE", "auto").lower()
-        assert requested in ("auto", "local", "rest"), "mode must be 'auto', 'local', or 'rest'"
+        assert requested in ("auto", "local", "rest"), (
+            "mode must be 'auto', 'local', or 'rest'"
+        )
 
         local_path.mkdir(parents=True, exist_ok=True)
 
@@ -135,13 +148,17 @@ def purple_air_processing():
 
     def add_platform_file(platform_files, platform_handle, path, start, end):
         # The API request and raw filename record UTC wall times to whole seconds.
-        platform_files.setdefault(platform_handle, []).append({
-            "path": str(path),
-            "start_timestamp": start.replace(microsecond=0).timestamp(),
-            "end_timestamp": end.replace(microsecond=0).timestamp(),
-        })
+        platform_files.setdefault(platform_handle, []).append(
+            {
+                "path": str(path),
+                "start_timestamp": start.replace(microsecond=0).timestamp(),
+                "end_timestamp": end.replace(microsecond=0).timestamp(),
+            }
+        )
 
-    def list_local_files(local_directory: str, config_file_name: Path) -> Dict[str, Any]:
+    def list_local_files(
+        local_directory: str, config_file_name: Path
+    ) -> Dict[str, Any]:
         """
         #### list_local_files helper
 
@@ -170,7 +187,9 @@ def purple_air_processing():
         for file_path in local_csv_list:
             try:
                 prefix, start_text, end_text = file_path.stem.rsplit("-", 2)
-                start = pytz.utc.localize(datetime.strptime(start_text, "%Y%m%dT%H%M%S"))
+                start = pytz.utc.localize(
+                    datetime.strptime(start_text, "%Y%m%dT%H%M%S")
+                )
                 end = pytz.utc.localize(datetime.strptime(end_text, "%Y%m%dT%H%M%S"))
             except ValueError as exc:
                 raise ValueError(
@@ -204,26 +223,36 @@ def purple_air_processing():
         platform_files = {}
         try:
             start_time = time.perf_counter()
-            logger.info(f"Starting fetch_data_task with config file: {config_file_name}")
+            logger.info(
+                f"Starting fetch_data_task with config file: {config_file_name}"
+            )
 
             setup_django()
             from platforms_app.models import Multi_obs
 
             configuration_data = json.load(open(config_file_name))
             org_list = []
-            #Build our org and platform objects.
-            for organization in configuration_data['organizations']:
+            # Build our org and platform objects.
+            for organization in configuration_data["organizations"]:
                 org_list.append(Organization().from_dict(organization))
 
             base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            data_directory = base_dir / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY")) / Path(Variable.get("RAW_DATA_DIRECTORY"))
+            data_directory = (
+                base_dir
+                / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY"))
+                / Path(Variable.get("RAW_DATA_DIRECTORY"))
+            )
             data_directory = Path(data_directory)
             data_directory.mkdir(parents=True, exist_ok=True)
 
-            last_retrieved_record_date = Variable.get("last_retrieved_record_date", "1900-01-01 00:00:00")
+            last_retrieved_record_date = Variable.get(
+                "last_retrieved_record_date", "1900-01-01 00:00:00"
+            )
             purple_air_base_url = Variable.get("PURPLE_AIR_API_BASE_URL", None)
-            purple_air_api_key = Variable.get('PURPLE_AIR_API_KEY', None)
-            purple_api = PurpleAirClient(api_key=purple_air_api_key, base_url=purple_air_base_url, timeout=30.0)
+            purple_air_api_key = Variable.get("PURPLE_AIR_API_KEY", None)
+            purple_api = PurpleAirClient(
+                api_key=purple_air_api_key, base_url=purple_air_base_url, timeout=30.0
+            )
 
             platform_count = 0
 
@@ -232,19 +261,22 @@ def purple_air_processing():
 
             for organization in org_list:
                 platform_handles = organization.list_platform_handles()
-                logger.info(f"Processing organization: {organization.short_name} with platforms: {platform_handles}")
+                logger.info(
+                    f"Processing organization: {organization.short_name} with platforms: {platform_handles}"
+                )
 
                 platform_count += len(platform_handles)
-                est_tz = pytz.timezone('US/Eastern')
+                est_tz = pytz.timezone("US/Eastern")
                 for platform_handle in platform_handles:
                     start_date = default_start_date
-                    logger.info(f"Looking up last record date/time for platform: {platform_handle}")
+                    logger.info(
+                        f"Looking up last record date/time for platform: {platform_handle}"
+                    )
                     platform = organization.get_platform(platform_handle)
-                    external_indentifier = platform.properties['external_identifier']
-                    #Let's get the latest date in the database then build our start/end dates for query from there.
+                    external_indentifier = platform.properties["external_identifier"]
+                    # Let's get the latest date in the database then build our start/end dates for query from there.
                     latest_m_date = (
-                        Multi_obs.objects
-                        .filter(
+                        Multi_obs.objects.filter(
                             platform_handle=platform_handle,
                             m_date__isnull=False,
                         )
@@ -253,52 +285,77 @@ def purple_air_processing():
                         .first()
                     )
                     if latest_m_date is not None:
-                        #Add a minute so we don't get the same record twice.'
-                        start_date = latest_m_date.astimezone(pytz.utc) + timedelta(minutes=1)
-                        #If the delta between start and end is more than 30 days, cut it to 30 days.
+                        # Add a minute so we don't get the same record twice.'
+                        start_date = latest_m_date.astimezone(pytz.utc) + timedelta(
+                            minutes=1
+                        )
+                        # If the delta between start and end is more than 30 days, cut it to 30 days.
                         if (end_date - start_date) > timedelta(days=30):
                             start_date = end_date - timedelta(days=30)
-                            logger.warning(f"Latest Date: {latest_m_date} great than 30 days. Cutting start date to {start_date} for platform {platform_handle}")
+                            logger.warning(
+                                f"Latest Date: {latest_m_date} great than 30 days. Cutting start date to {start_date} for platform {platform_handle}"
+                            )
 
                     try:
-                        #These are the sensors we want to retrieve from PUrple Air API.
-                        fields = [obs['source_obs'] for obs in platform.observations if obs['source_active'] == 1]
+                        # These are the sensors we want to retrieve from PUrple Air API.
+                        fields = [
+                            obs["source_obs"]
+                            for obs in platform.observations
+                            if obs["source_active"] == 1
+                        ]
 
-                        logger.info(f"Getting sensor history for sensor_index {external_indentifier} Start: {start_date.astimezone(est_tz).strftime('%Y-%m-%d %H:%M:%S')}"
-                                    f" End: {end_date.astimezone(est_tz).strftime('%Y-%m-%d %H:%M:%S')} Fields: {fields}")
-                        results = purple_api.get_sensor_history(sensor_index=external_indentifier,
-                                                                     start_timestamp=start_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                                                     end_timestamp=end_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                                                     average=0,
-                                                                     fields=fields,
-                                                                     return_format="csv",
-                                                                     stream=True)
+                        logger.info(
+                            f"Getting sensor history for sensor_index {external_indentifier} Start: {start_date.astimezone(est_tz).strftime('%Y-%m-%d %H:%M:%S')}"
+                            f" End: {end_date.astimezone(est_tz).strftime('%Y-%m-%d %H:%M:%S')} Fields: {fields}"
+                        )
+                        results = purple_api.get_sensor_history(
+                            sensor_index=external_indentifier,
+                            start_timestamp=start_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            end_timestamp=end_date.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            average=0,
+                            fields=fields,
+                            return_format="csv",
+                            stream=True,
+                        )
                         file_platform_handle = platform_handle.replace(".", "_")
-                        output_file = data_directory / (f"{file_platform_handle}-{external_indentifier}-"
-                                                              f"{start_date.strftime('%Y%m%dT%H%M%S')}-"
-                                                              f"{end_date.strftime('%Y%m%dT%H%M%S')}.csv")
+                        output_file = data_directory / (
+                            f"{file_platform_handle}-{external_indentifier}-"
+                            f"{start_date.strftime('%Y%m%dT%H%M%S')}-"
+                            f"{end_date.strftime('%Y%m%dT%H%M%S')}.csv"
+                        )
                         logger.info(f"Writing to {output_file}")
                         try:
                             with open(output_file, "w") as out_file_obj:
-
                                 for ndx, row in enumerate(results):
                                     out_file_obj.write(f"{row}\n")
-                                logger.info(f"Wrote {ndx+1} rows to {output_file}")
+                                logger.info(f"Wrote {ndx + 1} rows to {output_file}")
                             saved_data_files.append(str(output_file))
                             saved_start_dates.append(start_date)
-                            add_platform_file(platform_files, platform_handle, output_file, start_date, end_date)
-                            #Let's check if we have a gap in the data/times. The data returned is not ordered
-                            #so we load it up in a dataframe.
+                            add_platform_file(
+                                platform_files,
+                                platform_handle,
+                                output_file,
+                                start_date,
+                                end_date,
+                            )
+                            # Let's check if we have a gap in the data/times. The data returned is not ordered
+                            # so we load it up in a dataframe.
                             platform_file_df = pd.read_csv(output_file)
-                            gaps = data_gap_check(data_frame=platform_file_df,
-                                           date_time_field="time_stamp",
-                                           gap_threshold="3 minutes",
-                                           sort_df=True)
+                            gaps = data_gap_check(
+                                data_frame=platform_file_df,
+                                date_time_field="time_stamp",
+                                gap_threshold="3 minutes",
+                                sort_df=True,
+                            )
                             if not gaps.empty:
-                                detected_at = datetime.now(pytz.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                                detected_at = datetime.now(pytz.utc).strftime(
+                                    "%Y-%m-%d %H:%M:%S UTC"
+                                )
                                 logger.warning(
                                     "Found %d data gap(s) longer than 3 minutes for platform %s. File: %s",
-                                    len(gaps), platform_handle, output_file,
+                                    len(gaps),
+                                    platform_handle,
+                                    output_file,
                                 )
                                 for _, gap_row in gaps.iterrows():
                                     gap_end = gap_row["time_stamp"]
@@ -312,8 +369,10 @@ def purple_air_processing():
                                         detected_at,
                                     )
                             else:
-                                logger.info(f"No gaps found for platform: {platform_handle} File: {output_file}")
-                            '''
+                                logger.info(
+                                    f"No gaps found for platform: {platform_handle} File: {output_file}"
+                                )
+                            """
                             # The files aren't sorted by date/time from the API. We'll do that here.
                             platform_file_df["time_stamp"] = pd.to_datetime(
                                 platform_file_df["time_stamp"],
@@ -331,20 +390,28 @@ def purple_air_processing():
                                 logger.warning(f"Gap in data for platform: {platform_handle} File: {output_file} Gaps: {gaps}")
                             else:
                                 logger.info(f"No gaps found for platform: {platform_handle} File: {output_file}")
-                            '''
+                            """
                         except Exception as e:
                             logger.error(f"Failed to write file: {output_file}")
 
                             raise e
                     except Exception as e:
-                        logger.error(f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})")
+                        logger.error(
+                            f"Unable to retrieve data for platform: {platform_handle} ({external_indentifier})"
+                        )
                         logger.exception(e)
-                        #raise e
+                        # raise e
             org_info = purple_api.get_organization()
-            logger.info(f"Purple Air API Remaining Points: {org_info['remaining_points']} Consumption Rate: {org_info['consumption_rate']} API Version: {org_info['api_version']}")
-            if org_info['remaining_points'] < 500000:
-                logger.warning(f"Purple Air API remaining points is low: {org_info['remaining_points']}")
-            logger.info(f"Completed fetch_data_task in {time.perf_counter()-start_time} seconds for {platform_count} platforms")
+            logger.info(
+                f"Purple Air API Remaining Points: {org_info['remaining_points']} Consumption Rate: {org_info['consumption_rate']} API Version: {org_info['api_version']}"
+            )
+            if org_info["remaining_points"] < 500000:
+                logger.warning(
+                    f"Purple Air API remaining points is low: {org_info['remaining_points']}"
+                )
+            logger.info(
+                f"Completed fetch_data_task in {time.perf_counter() - start_time} seconds for {platform_count} platforms"
+            )
 
         except Exception as e:
             close_django_connections()
@@ -354,23 +421,30 @@ def purple_air_processing():
         return_data = {
             "source": "rest",
             "platform_files_information": platform_files,
-            "start_timestamp": min(saved_start_dates, default=default_start_date).timestamp(),
+            "start_timestamp": min(
+                saved_start_dates, default=default_start_date
+            ).timestamp(),
             "end_timestamp": end_date.timestamp(),
-            "saved_data_files": saved_data_files
+            "saved_data_files": saved_data_files,
         }
         return return_data
 
     @task(multiple_outputs=True)
-    def acquire_data(config_file_name: str, run_config: Dict[str, str]) -> Dict[str, Any]:
+    def acquire_data(
+        config_file_name: str, run_config: Dict[str, str]
+    ) -> Dict[str, Any]:
         """Acquire input files and return one manifest for either supported mode."""
         if run_config["mode"] == "local":
-            return list_local_files(run_config["directory_to_process"], Path(config_file_name))
+            return list_local_files(
+                run_config["directory_to_process"], Path(config_file_name)
+            )
 
         return fetch_data_task(Path(config_file_name))
 
-
     @task()
-    def normalize_headers_task(config_file_name: Path, uncorrected_data_files: List[Any]) -> list[Any]:
+    def normalize_headers_task(
+        config_file_name: Path, uncorrected_data_files: List[Any]
+    ) -> list[Any]:
         """
         #### normalize_headers_task
         Given a list of the data files, this task normalizes the header columns.
@@ -380,22 +454,27 @@ def purple_air_processing():
         """
         try:
             start_time = time.perf_counter()
-            logger.info(f"Starting normalize_headers_task with config file: {config_file_name}")
+            logger.info(
+                f"Starting normalize_headers_task with config file: {config_file_name}"
+            )
             configuration_data = json.load(open(config_file_name))
 
             base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            header_corrected_directory = base_directory / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY")) / Path(Variable.get("NORMALIZED_HEADER_DIRECTORY"))
-            #Let's make sure the directory exists.
+            header_corrected_directory = (
+                base_directory
+                / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY"))
+                / Path(Variable.get("NORMALIZED_HEADER_DIRECTORY"))
+            )
+            # Let's make sure the directory exists.
             header_corrected_directory.mkdir(parents=True, exist_ok=True)
 
             corrected_file_list = []
             org_list = []
-            #Build our org and platform objects.
-            for organization in configuration_data['organizations']:
+            # Build our org and platform objects.
+            for organization in configuration_data["organizations"]:
                 org_list.append(Organization().from_dict(organization))
 
-
-            #The file names are platform_handle-sensor_id-start_date-end_date.csv
+            # The file names are platform_handle-sensor_id-start_date-end_date.csv
             for file in uncorrected_data_files:
                 platform_nfo = None
                 file_path = Path(file)
@@ -405,28 +484,45 @@ def purple_air_processing():
                 file_platform_handle = file_name_parts[0].replace("_", ".")
                 for organization in org_list:
                     logger.info(
-                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}")
+                        f"Check for platform: {file_platform_handle} in organization: {organization.short_name}"
+                    )
                     platform_nfo = organization.get_platform(file_platform_handle)
                     if platform_nfo is None:
-                        logger.error(f"Platform {file_platform_handle} not found in list.")
+                        logger.error(
+                            f"Platform {file_platform_handle} not found in list."
+                        )
                     else:
                         break
-                corrected_file = header_corrected_directory / f"{file_path.stem}-unsorted-corrected.csv"
-                logger.info(f"Reading source file: {file} Writing corrected file: {corrected_file}")
+                corrected_file = (
+                    header_corrected_directory
+                    / f"{file_path.stem}-unsorted-corrected.csv"
+                )
+                logger.info(
+                    f"Reading source file: {file} Writing corrected file: {corrected_file}"
+                )
                 if platform_nfo:
                     try:
                         platform_file_df = pd.read_csv(file)
                         # The files aren't sorted by date/time from the API. We'll do that here.
-                        platform_file_df['DateTimeStamp'] = pd.to_datetime(platform_file_df['time_stamp'],
-                                                                         #2026-07-22T13:23:54Z
-                                                                         format="%Y-%m-%dT%H:%M:%SZ")
-                        platform_file_df.sort_values(by='DateTimeStamp', inplace=True)
-                        platform_file_df.drop(columns='DateTimeStamp', inplace=True)
-                        #Now we'll normalize the column names.
+                        platform_file_df["DateTimeStamp"] = pd.to_datetime(
+                            platform_file_df["time_stamp"],
+                            # 2026-07-22T13:23:54Z
+                            format="%Y-%m-%dT%H:%M:%SZ",
+                        )
+                        platform_file_df.sort_values(by="DateTimeStamp", inplace=True)
+                        platform_file_df.drop(columns="DateTimeStamp", inplace=True)
+                        # Now we'll normalize the column names.
                         pa_columns = platform_file_df.columns.to_list()
-                        normalized_header_name = normalize_header(pa_columns, platform_nfo)
-                        #normalized_header_name = [normalize_header(pa_col, platform_nfo) for pa_col in pa_columns]
-                        platform_file_df.to_csv(corrected_file, index=False, float_format='%.2f', header=normalized_header_name)
+                        normalized_header_name = normalize_header(
+                            pa_columns, platform_nfo
+                        )
+                        # normalized_header_name = [normalize_header(pa_col, platform_nfo) for pa_col in pa_columns]
+                        platform_file_df.to_csv(
+                            corrected_file,
+                            index=False,
+                            float_format="%.2f",
+                            header=normalized_header_name,
+                        )
 
                     except Exception as e:
                         logger.exception(e)
@@ -447,7 +543,9 @@ def purple_air_processing():
                 """
         except Exception as e:
             raise e
-        logger.info(f"Completed normalize_headers_task in {time.perf_counter()-start_time} seconds")
+        logger.info(
+            f"Completed normalize_headers_task in {time.perf_counter() - start_time} seconds"
+        )
         return corrected_file_list
 
     @task()
@@ -463,7 +561,7 @@ def purple_air_processing():
         **Outputs:** list[]
         """
         qaqc_directory = config.get("qaqc_data_directory", None)
-        qc_config = CONFIG.get("qaqc", None)['config']
+        qc_config = CONFIG.get("qaqc", None)["config"]
         if qaqc_directory is not None:
             qaqc_directory = Path(qaqc_directory)
             qaqc_directory.mkdir(parents=True, exist_ok=True)
@@ -476,21 +574,21 @@ def purple_air_processing():
             try:
                 test_df = pd.read_csv(data_file)
 
-                #The survey data is not a flat file format, so we have to use the key to get the row we want,
-                #then we use the numeric field.
+                # The survey data is not a flat file format, so we have to use the key to get the row we want,
+                # then we use the numeric field.
                 p_df = PandasStream(test_df)
                 runner = list(p_df.run(qc))
                 results = collect_results(runner, how="list")
 
-                #We want to create a new data frame with our QCQC results.
+                # We want to create a new data frame with our QCQC results.
                 for result in results:
-                    test_df[f"F_{result.stream_id}"] =result.results
+                    test_df[f"F_{result.stream_id}"] = result.results
 
                 src_path = Path(data_file)
                 qaqc_filename = qaqc_directory / f"{src_path.name}-qaqc.csv"
                 logger.info(f"Writing qaqc file: {qaqc_filename}")
                 test_df.to_csv(qaqc_filename, index=False)
-                #Now we save the QAQCd data records to file.
+                # Now we save the QAQCd data records to file.
                 qaqcd_files.append(str(qaqc_filename))
             except Exception as e:
                 raise e
@@ -498,10 +596,16 @@ def purple_air_processing():
 
     @task()
     def save_to_database_task(run_label: str, config_file_name: Path, file_list: []):
-        #Grab the database connection parameters from the Airflow variables.
-        PURPLEAIR_TASK_LOG_INSERTS = Variable.get("PURPLEAIR_TASK_LOG_INSERTS", deserialize_json=True, default=0)
-        PURPLEAIR_BULK_INSERT_FILE_SIZE = Variable.get("PURPLEAIR_BULK_INSERT_FILE_SIZE", deserialize_json=True, default=1000000)
-        PURPLEAIR_CHUNK_SIZE = Variable.get("PURPLEAIR_CHUNK_SIZE", deserialize_json=True, default=1000)
+        # Grab the database connection parameters from the Airflow variables.
+        PURPLEAIR_TASK_LOG_INSERTS = Variable.get(
+            "PURPLEAIR_TASK_LOG_INSERTS", deserialize_json=True, default=0
+        )
+        PURPLEAIR_BULK_INSERT_FILE_SIZE = Variable.get(
+            "PURPLEAIR_BULK_INSERT_FILE_SIZE", deserialize_json=True, default=1000000
+        )
+        PURPLEAIR_CHUNK_SIZE = Variable.get(
+            "PURPLEAIR_CHUNK_SIZE", deserialize_json=True, default=1000
+        )
         try:
             setup_django()
 
@@ -554,7 +658,7 @@ def purple_air_processing():
                         invalid_value_count = 0
 
                         logged_missed_observations = set()
-                        #Build a list of the observations that should be in the file.
+                        # Build a list of the observations that should be in the file.
                         active_observations = [
                             (f"{obs.target_obs}_{obs.s_order}", obs)
                             for obs in platform_nfo.obs_map
@@ -566,14 +670,14 @@ def purple_air_processing():
                             for column_name, obs_info in active_observations:
                                 if column_name not in row:
                                     if column_name not in logged_missed_observations:
-                                        '''
+                                        """
                                         logger.warning(
                                             "Column %s not found in row %s of %s",
                                             column_name,
                                             row_ndx,
                                             file,
                                         )
-                                        '''
+                                        """
                                         logged_missed_observations.add(column_name)
 
                                     continue
@@ -582,22 +686,26 @@ def purple_air_processing():
                                     raw_value = row[column_name]
                                     val = float(raw_value)
                                 except (ValueError, TypeError) as e:
-                                    logger.error(f"Unable to process column: {column_name}  Value: {row[column_name]} Row: {row}({row_ndx})")
+                                    logger.error(
+                                        f"Unable to process column: {column_name}  Value: {row[column_name]} Row: {row}({row_ndx})"
+                                    )
                                     logger.exception(e)
 
                                     continue
-                                #Build the records for the bulk insert.
-                                #logger.debug(
+                                # Build the records for the bulk insert.
+                                # logger.debug(
                                 #    f"Adding {row_entry_date} {platform_nfo.platform_handle} {column_name} {m_date} {val}")
                                 pending_records.append(
-                                    Multi_obs(row_entry_date=row_entry_date,
-                                                             platform_handle=platform_nfo.platform_handle,
-                                                             m_date=m_date,
-                                                             m_value=val,
-                                                             sensor_id_id=obs_info.sensor_id,
-                                                             m_type_id_id=obs_info.m_type_id,
-                                                             m_lon=platform_nfo.longitude,
-                                                             m_lat=platform_nfo.latitude)
+                                    Multi_obs(
+                                        row_entry_date=row_entry_date,
+                                        platform_handle=platform_nfo.platform_handle,
+                                        m_date=m_date,
+                                        m_value=val,
+                                        sensor_id_id=obs_info.sensor_id,
+                                        m_type_id_id=obs_info.m_type_id,
+                                        m_lon=platform_nfo.longitude,
+                                        m_lat=platform_nfo.latitude,
+                                    )
                                 )
                                 if len(pending_records) >= batch_size:
                                     flush_pending_records()
@@ -623,26 +731,33 @@ def purple_air_processing():
             raise e
         finally:
             close_django_connections()
+
     @task()
-    def ancillary_calculations_epa_corrected(config_file_name: Path,
-                                             start_timestamp: float,
-                                             end_timestamp: float,
-                                             platform_files_information: dict,
-                                             source: str,
-                                             dag_run=None) -> list[Any]:
+    def ancillary_calculations_epa_corrected(
+        config_file_name: Path,
+        start_timestamp: float,
+        end_timestamp: float,
+        platform_files_information: dict,
+        source: str,
+        dag_run=None,
+    ) -> list[Any]:
         start_proc_time = time.perf_counter()
 
-        #Create the datetime object from the timestamps.
+        # Create the datetime object from the timestamps.
         start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
         end_date_time = datetime.fromtimestamp(end_timestamp, tz=pytz.utc)
 
-        logger.info(f"Starting ancillary_calculations_epa_corrected with config file: {config_file_name} "
-                    f"Start: {start_date_time} End: {end_date_time}")
+        logger.info(
+            f"Starting ancillary_calculations_epa_corrected with config file: {config_file_name} "
+            f"Start: {start_date_time} End: {end_date_time}"
+        )
         try:
-
             base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            epa_corrected_directory = base_directory / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY")) / Path(
-                Variable.get("EPA_CORRECTED_DIRECTORY"))
+            epa_corrected_directory = (
+                base_directory
+                / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY"))
+                / Path(Variable.get("EPA_CORRECTED_DIRECTORY"))
+            )
             # Let's make sure the directory exists.
             epa_corrected_directory.mkdir(parents=True, exist_ok=True)
 
@@ -655,13 +770,19 @@ def purple_air_processing():
             from platforms_app.models import Multi_obs
 
             def platform_query_intervals(platform, platform_fetch_info):
-                '''
+                """
                 Returns a list of tuples containing start and end date times for querying data for a given platform.
                 We want to start from the last interval in the database.
-                '''
+                """
                 resume_from = None
-                if source == "rest" and dag_run is not None and (dag_run.run_type in ["scheduled", "manual"]):
-                    corrected_sensor = platform.obs_map.get_by_target("pm2.5_EPAc", s_order=1)
+                if (
+                    source == "rest"
+                    and dag_run is not None
+                    and (dag_run.run_type in ["scheduled", "manual"])
+                ):
+                    corrected_sensor = platform.obs_map.get_by_target(
+                        "pm2.5_EPAc", s_order=1
+                    )
                     if corrected_sensor is not None:
                         last_window_start = (
                             Multi_obs.objects.filter(
@@ -679,9 +800,15 @@ def purple_air_processing():
                             resume_from = last_window_start + timedelta(minutes=15)
 
                 ranges = []
-                for entry in sorted(platform_fetch_info, key=lambda entry: entry["start_timestamp"]):
-                    start = pd.Timestamp(entry["start_timestamp"], unit="s", tz="UTC").floor("15min")
-                    end = pd.Timestamp(entry["end_timestamp"], unit="s", tz="UTC").floor("15min")
+                for entry in sorted(
+                    platform_fetch_info, key=lambda entry: entry["start_timestamp"]
+                ):
+                    start = pd.Timestamp(
+                        entry["start_timestamp"], unit="s", tz="UTC"
+                    ).floor("15min")
+                    end = pd.Timestamp(
+                        entry["end_timestamp"], unit="s", tz="UTC"
+                    ).floor("15min")
                     if resume_from is not None:
                         start = min(start, resume_from)
                         resume_from = None
@@ -695,49 +822,66 @@ def purple_air_processing():
 
                 yield from ranges
 
-            #These are the columns we want to calculate the EPA correction. It is a list of
-            #tuples that consist of column names and their sensor order. The older Purple Air monitors
-            #won't have the sensor order 2 parameters.
-            epa_corrected_columns = ["relative_humidity","pm2.5_cf_1"]
+            # These are the columns we want to calculate the EPA correction. It is a list of
+            # tuples that consist of column names and their sensor order. The older Purple Air monitors
+            # won't have the sensor order 2 parameters.
+            epa_corrected_columns = ["relative_humidity", "pm2.5_cf_1"]
             # Raw readings arrive every 2 minutes within each 15-minute window.
             min_valid_readings = ceil(0.75 * 15 / 2)
             for organization in organizations_setup:
                 for platform in organization.platforms:
                     platform_handle = platform.platform_handle
-                    platform_fetch_info = platform_files_information.get(platform_handle, [])
+                    platform_fetch_info = platform_files_information.get(
+                        platform_handle, []
+                    )
                     if not platform_fetch_info:
-                        logger.warning(f"No platform fetch info found for platform: {platform_handle}")
+                        logger.warning(
+                            f"No platform fetch info found for platform: {platform_handle}"
+                        )
                         continue
                     skipped_intervals = 0
                     missing_pm25 = 0
                     missing_humidity = 0
-                    for start_date_time, end_date_time in platform_query_intervals(platform, platform_fetch_info):
-                        logger.info("Querying EPA inputs for %s from %s up to %s", platform_handle,
-                                    start_date_time, end_date_time)
+                    for start_date_time, end_date_time in platform_query_intervals(
+                        platform, platform_fetch_info
+                    ):
+                        logger.info(
+                            "Querying EPA inputs for %s from %s up to %s",
+                            platform_handle,
+                            start_date_time,
+                            end_date_time,
+                        )
 
                         # These are the columns ids we want to retrieve from the database.
-                        query_obs = [obs for obs in platform.observations
-                                           if obs['target_obs'] in epa_corrected_columns]
-                        column_name_mapping = dict([(obs['sensor_id'], f"{obs['target_obs']}_{obs['s_order']}") for obs in query_obs])
-                        required_type_ids = [obs['m_type_id'] for obs in query_obs]
-                        required_sensor_ids = [obs['sensor_id'] for obs in query_obs]
+                        query_obs = [
+                            obs
+                            for obs in platform.observations
+                            if obs["target_obs"] in epa_corrected_columns
+                        ]
+                        column_name_mapping = dict(
+                            [
+                                (
+                                    obs["sensor_id"],
+                                    f"{obs['target_obs']}_{obs['s_order']}",
+                                )
+                                for obs in query_obs
+                            ]
+                        )
+                        required_type_ids = [obs["m_type_id"] for obs in query_obs]
+                        required_sensor_ids = [obs["sensor_id"] for obs in query_obs]
                         try:
-                            obs_recs = (
-                                Multi_obs.objects
-                                .filter(
-                                    platform_handle=platform_handle,
-                                    m_date__gte=start_date_time,
-                                    m_date__lt=end_date_time,
-                                    m_type_id__in=required_type_ids,
-                                    sensor_id__in=required_sensor_ids,
-                                )
-                                .values(
-                                    "platform_handle",
-                                    "m_date",
-                                    "m_value",
-                                    "sensor_id",
-                                    "m_type_id",
-                                )
+                            obs_recs = Multi_obs.objects.filter(
+                                platform_handle=platform_handle,
+                                m_date__gte=start_date_time,
+                                m_date__lt=end_date_time,
+                                m_type_id__in=required_type_ids,
+                                sensor_id__in=required_sensor_ids,
+                            ).values(
+                                "platform_handle",
+                                "m_date",
+                                "m_value",
+                                "sensor_id",
+                                "m_type_id",
                             )
                         except Exception as e:
                             logger.exception(e)
@@ -756,46 +900,50 @@ def purple_air_processing():
                             ).replace([np.inf, -np.inf], np.nan)
 
                             # Translate each sensor ID into its output column name.
-                            df["measurement_name"] = (
-                                df["sensor_id"].map(column_name_mapping)
+                            df["measurement_name"] = df["sensor_id"].map(
+                                column_name_mapping
                             )
                             df["window_start"] = df["m_date"].dt.floor("15min")
-                            df["window_end"] = (
-                                    df["window_start"] + pd.Timedelta(minutes=15)
+                            df["window_end"] = df["window_start"] + pd.Timedelta(
+                                minutes=15
                             )
-                            file_platform_handle = platform_handle.replace('.', '_')
-                            initial_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
-                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
-                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-initial-query.csv")
+                            file_platform_handle = platform_handle.replace(".", "_")
+                            initial_output_file = epa_corrected_directory / (
+                                f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-initial-query.csv"
+                            )
                             try:
                                 logger.info(f"Writing to file: {initial_output_file}")
                                 df.to_csv(initial_output_file, index=False)
                             except Exception as e:
-                                logger.error(f"Error writing to file: {initial_output_file}")
+                                logger.error(
+                                    f"Error writing to file: {initial_output_file}"
+                                )
                                 logger.exception(e)
 
-                            #Create the means for the columns.
-                            interval_sensor_means = (
-                                df
-                                .groupby(
-                                    [
-                                        "platform_handle",
-                                        "window_start",
-                                        "window_end",
-                                        "measurement_name",
-                                    ],
-                                    as_index=False,
-                                )
-                                .agg(
-                                    interval_mean=("m_value", "mean"),
-                                    sample_count=("m_value", "count"),
-                                )
+                            # Create the means for the columns.
+                            interval_sensor_means = df.groupby(
+                                [
+                                    "platform_handle",
+                                    "window_start",
+                                    "window_end",
+                                    "measurement_name",
+                                ],
+                                as_index=False,
+                            ).agg(
+                                interval_mean=("m_value", "mean"),
+                                sample_count=("m_value", "count"),
                             )
-                            insufficient_samples = interval_sensor_means["sample_count"] < min_valid_readings
-                            interval_sensor_means.loc[insufficient_samples, "interval_mean"] = np.nan
+                            insufficient_samples = (
+                                interval_sensor_means["sample_count"]
+                                < min_valid_readings
+                            )
+                            interval_sensor_means.loc[
+                                insufficient_samples, "interval_mean"
+                            ] = np.nan
                             interval_values = (
-                                interval_sensor_means
-                                .pivot(
+                                interval_sensor_means.pivot(
                                     index=[
                                         "platform_handle",
                                         "window_start",
@@ -808,8 +956,7 @@ def purple_air_processing():
                                 .rename_axis(columns=None)
                             )
                             interval_counts = (
-                                interval_sensor_means
-                                .pivot(
+                                interval_sensor_means.pivot(
                                     index=[
                                         "platform_handle",
                                         "window_start",
@@ -832,20 +979,28 @@ def purple_air_processing():
                                 ],
                                 how="left",
                             )
-                            intervals_output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
-                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
-                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-intervals.csv")
+                            intervals_output_file = epa_corrected_directory / (
+                                f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                f"{end_date_time.strftime('%Y%m%dT%H%M%S')}-intervals.csv"
+                            )
                             try:
                                 logger.info(f"Writing to file: {intervals_output_file}")
                                 intervals.to_csv(intervals_output_file, index=False)
                             except Exception as e:
-                                logger.error(f"Error writing to file: {intervals_output_file}")
+                                logger.error(
+                                    f"Error writing to file: {intervals_output_file}"
+                                )
                                 logger.exception(e)
 
-                            channel_means = intervals.reindex(columns=[
-                                "pm2.5_cf_1_1", "relative_humidity_1",
-                                "pm2.5_cf_1_2", "relative_humidity_2",
-                            ]).replace([np.inf, -np.inf], np.nan)
+                            channel_means = intervals.reindex(
+                                columns=[
+                                    "pm2.5_cf_1_1",
+                                    "relative_humidity_1",
+                                    "pm2.5_cf_1_2",
+                                    "relative_humidity_2",
+                                ]
+                            ).replace([np.inf, -np.inf], np.nan)
                             no_pm25 = channel_means["pm2.5_cf_1_1"].isna()
                             no_humidity = channel_means["relative_humidity_1"].isna()
                             skip = no_pm25 | no_humidity
@@ -857,28 +1012,49 @@ def purple_air_processing():
                                 continue
 
                             corrections = []
-                            valid_inputs = channel_means.loc[~skip].itertuples(index=False, name=None)
+                            valid_inputs = channel_means.loc[~skip].itertuples(
+                                index=False, name=None
+                            )
                             for pm25_a, humidity_a, pm25_b, humidity_b in valid_inputs:
-                                corrections.append(apply_epa_correction(
-                                    pm25_a, humidity_a,
-                                    pm25_b if pd.notna(pm25_b) else None,
-                                    humidity_b if pd.notna(humidity_b) else None,
-                                ))
+                                corrections.append(
+                                    apply_epa_correction(
+                                        pm25_a,
+                                        humidity_a,
+                                        pm25_b if pd.notna(pm25_b) else None,
+                                        humidity_b if pd.notna(humidity_b) else None,
+                                    )
+                                )
                             intervals["pm2.5_EPAc_1"] = corrections
-                            intervals["pm2.5_EPAc_1"] = intervals["pm2.5_EPAc_1"].round(1)
-                            #We want the m_date to be the window start columns
-                            intervals['m_date'] = intervals['window_start']
-                            #Now, let's drop columns from the data frame we don't want saved in the file.
-                            #relative_humidity_2 and pm2.5_cf_1_2 along with the count columns might not exist, so we set
-                            #errors = ignore
-                            intervals.drop(columns=['window_start', 'window_end', 'pm2.5_cf_1_1', 'pm2.5_cf_1_2',
-                                                    'relative_humidity_1', 'relative_humidity_2', 'pm2.5_cf_1_1_count',
-                                                    'pm2.5_cf_1_2_count', 'relative_humidity_1_count',
-                                                    'relative_humidity_2_count'], inplace=True, errors='ignore')
-                            file_platform_handle = platform_handle.replace('.', '_')
-                            output_file = epa_corrected_directory / (f"{file_platform_handle}-{platform.properties['external_identifier']}-"
-                                                                  f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
-                                                                  f"{end_date_time.strftime('%Y%m%dT%H%M%S')}.csv")
+                            intervals["pm2.5_EPAc_1"] = intervals["pm2.5_EPAc_1"].round(
+                                1
+                            )
+                            # We want the m_date to be the window start columns
+                            intervals["m_date"] = intervals["window_start"]
+                            # Now, let's drop columns from the data frame we don't want saved in the file.
+                            # relative_humidity_2 and pm2.5_cf_1_2 along with the count columns might not exist, so we set
+                            # errors = ignore
+                            intervals.drop(
+                                columns=[
+                                    "window_start",
+                                    "window_end",
+                                    "pm2.5_cf_1_1",
+                                    "pm2.5_cf_1_2",
+                                    "relative_humidity_1",
+                                    "relative_humidity_2",
+                                    "pm2.5_cf_1_1_count",
+                                    "pm2.5_cf_1_2_count",
+                                    "relative_humidity_1_count",
+                                    "relative_humidity_2_count",
+                                ],
+                                inplace=True,
+                                errors="ignore",
+                            )
+                            file_platform_handle = platform_handle.replace(".", "_")
+                            output_file = epa_corrected_directory / (
+                                f"{file_platform_handle}-{platform.properties['external_identifier']}-"
+                                f"{start_date_time.strftime('%Y%m%dT%H%M%S')}-"
+                                f"{end_date_time.strftime('%Y%m%dT%H%M%S')}.csv"
+                            )
                             try:
                                 logger.info(f"Writing to file: {output_file}")
                                 intervals.to_csv(output_file, index=False)
@@ -891,37 +1067,49 @@ def purple_air_processing():
                         logger.warning(
                             "Skipped %d EPA intervals for %s (minimum %d valid readings per measurement). "
                             "Channel A had no qualifying mean for PM2.5 in %d intervals and humidity in %d.",
-                            skipped_intervals, platform_handle, min_valid_readings, missing_pm25, missing_humidity,
+                            skipped_intervals,
+                            platform_handle,
+                            min_valid_readings,
+                            missing_pm25,
+                            missing_humidity,
                         )
         except Exception as e:
             raise e
 
-        logger.info(f"Finished ancillary_calculations_epa_corrected in {time.perf_counter()-start_proc_time} seconds")
+        logger.info(
+            f"Finished ancillary_calculations_epa_corrected in {time.perf_counter() - start_proc_time} seconds"
+        )
 
         return corrected_file_list
 
     @task()
-    def ancillary_calculations_aqi(config_file_name: Path,
-                                   epa_corrected_file_list: list[Any],
-                                   start_timestamp: float,
-                                   end_timestamp: float,
-                                   source: str) -> list[Any]:
+    def ancillary_calculations_aqi(
+        config_file_name: Path,
+        epa_corrected_file_list: list[Any],
+        start_timestamp: float,
+        end_timestamp: float,
+        source: str,
+    ) -> list[Any]:
         start_proc_time = time.perf_counter()
         aqi_data_files = []
         latest_aqi_by_platform = {}
         min_valid_readings = ceil(0.80 * 96)  # 96 quarter-hour readings in 24 hours
-        #Create the datetime object from the timestamps.
+        # Create the datetime object from the timestamps.
         start_date_time = datetime.fromtimestamp(start_timestamp, tz=pytz.utc)
         end_date_time = datetime.fromtimestamp(end_timestamp, tz=pytz.utc)
 
-        logger.info(f"Starting ancillary_calculations_aqi with config file: {config_file_name} "
-                    f"Start: {start_date_time} End: {end_date_time}")
-        #Checking if we have a new hour.
+        logger.info(
+            f"Starting ancillary_calculations_aqi with config file: {config_file_name} "
+            f"Start: {start_date_time} End: {end_date_time}"
+        )
+        # Checking if we have a new hour.
         try:
-
             base_directory = Path(Variable.get("BASE_WORKING_DIRECTORY", "./"))
-            aqi_directory = base_directory / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY")) / Path(
-                Variable.get("AQI_DIRECTORY"))
+            aqi_directory = (
+                base_directory
+                / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY"))
+                / Path(Variable.get("AQI_DIRECTORY"))
+            )
             # Let's make sure the directory exists.
             aqi_directory.mkdir(parents=True, exist_ok=True)
 
@@ -930,8 +1118,8 @@ def purple_air_processing():
 
             from platforms_app.models import Multi_obs
 
-            #We want to get the first and last date for the file, we then use that
-            #to query the database.
+            # We want to get the first and last date for the file, we then use that
+            # to query the database.
             for epa_corrected_file in epa_corrected_file_list:
                 epa_df = pd.read_csv(epa_corrected_file)
 
@@ -951,14 +1139,18 @@ def purple_air_processing():
                     platform = organization.get_platform(platform_handle)
                     if platform is None:
                         continue
-                    corrected_sensor = platform.obs_map.get_by_target("pm2.5_EPAc", s_order=1)
+                    corrected_sensor = platform.obs_map.get_by_target(
+                        "pm2.5_EPAc", s_order=1
+                    )
                     if corrected_sensor is None:
                         continue
                     first_target = target_dates.min()
                     next_aqi = None
                     if source == "rest":
                         if platform_handle not in latest_aqi_by_platform:
-                            aqi_sensor = platform.obs_map.get_by_target("pm2.5_aqi", s_order=1)
+                            aqi_sensor = platform.obs_map.get_by_target(
+                                "pm2.5_aqi", s_order=1
+                            )
                             latest_aqi = None
                             if aqi_sensor is not None:
                                 latest_aqi = (
@@ -980,35 +1172,40 @@ def purple_air_processing():
                             if next_aqi > end_row:
                                 continue
                             if next_aqi < first_target:
-                                logger.info("Filling AQI gap for %s from %s to %s",
-                                            platform_handle, next_aqi, first_target)
+                                logger.info(
+                                    "Filling AQI gap for %s from %s to %s",
+                                    platform_handle,
+                                    next_aqi,
+                                    first_target,
+                                )
                             first_target = next_aqi
                     start_row = first_target - timedelta(hours=24)
                     try:
-                        logger.info("Querying EPA readings for %s after %s through %s",
-                                    platform_handle, start_row, end_row)
+                        logger.info(
+                            "Querying EPA readings for %s after %s through %s",
+                            platform_handle,
+                            start_row,
+                            end_row,
+                        )
 
                         obs_recs = (
-                            Multi_obs.objects
-                            .filter(
+                            Multi_obs.objects.filter(
                                 platform_handle=platform_handle,
                                 m_date__gt=start_row,
                                 m_date__lte=end_row,
                                 m_type_id=corrected_sensor.m_type_id,
                                 sensor_id=corrected_sensor.sensor_id,
                             )
-                            .values(
-                                "platform_handle",
-                                "m_date",
-                                "m_value"
-                            )
+                            .values("platform_handle", "m_date", "m_value")
                             .order_by("m_date")
                         )
                     except Exception as e:
                         logger.exception(e)
                         raise e
                     if len(obs_recs):
-                        logger.info(f"Retrieved {len(obs_recs)} records from the database for {platform_handle}")
+                        logger.info(
+                            f"Retrieved {len(obs_recs)} records from the database for {platform_handle}"
+                        )
                         df = pd.DataFrame.from_records(obs_recs)
                         df["m_date"] = pd.to_datetime(
                             df["m_date"],
@@ -1020,16 +1217,20 @@ def purple_air_processing():
                             df["m_value"],
                             errors="coerce",
                         )
-                        initial_output_file = aqi_directory / f"{file_stem}-initial-query.csv"
+                        initial_output_file = (
+                            aqi_directory / f"{file_stem}-initial-query.csv"
+                        )
                         try:
                             logger.info(f"Writing to file: {initial_output_file}")
                             df.to_csv(initial_output_file, index=True)
                         except Exception as e:
-                            logger.error(f"Error writing to file: {initial_output_file}")
+                            logger.error(
+                                f"Error writing to file: {initial_output_file}"
+                            )
                             logger.exception(e)
 
-                        #Now let's do the calculations. We do a rolling 24 hour mean calculation on the
-                        #15 minute EPA corrected data.
+                        # Now let's do the calculations. We do a rolling 24 hour mean calculation on the
+                        # 15 minute EPA corrected data.
                         rolling_mean = (
                             df["m_value"]
                             .rolling(
@@ -1052,43 +1253,53 @@ def purple_air_processing():
                                 "pm2.5_24_hour_mean": rolling_mean.values,
                             }
                         )
-                        rolling_df = rolling_df.dropna(
-                            subset=["pm2.5_24_hour_mean"]
-                        )
-                        rolling_df["pm2.5_aqi_1"] = rolling_df["pm2.5_24_hour_mean"].apply(
-                            calculate_aqi
-                        )
+                        rolling_df = rolling_df.dropna(subset=["pm2.5_24_hour_mean"])
+                        rolling_df["pm2.5_aqi_1"] = rolling_df[
+                            "pm2.5_24_hour_mean"
+                        ].apply(calculate_aqi)
                         aqi_output_file = aqi_directory / f"{file_stem}-aqi.csv"
                         try:
                             logger.info(f"Writing to file: {aqi_output_file}")
                             rolling_df.to_csv(aqi_output_file, index=False)
                             aqi_data_files.append(str(aqi_output_file))
                             if source == "rest" and not rolling_df.empty:
-                                latest_aqi_by_platform[platform_handle] = rolling_df["m_date"].max()
+                                latest_aqi_by_platform[platform_handle] = rolling_df[
+                                    "m_date"
+                                ].max()
                         except Exception as e:
                             logger.error(f"Error writing to file: {aqi_output_file}")
                             logger.exception(e)
 
         except Exception as e:
             raise e
-        logger.info(f"Finished ancillary_calculations_aqi in {time.perf_counter()-start_proc_time} seconds")
+        logger.info(
+            f"Finished ancillary_calculations_aqi in {time.perf_counter() - start_proc_time} seconds"
+        )
         return aqi_data_files
+
     @task()
-    def archive_task(config_file_name: Path) :
+    def archive_task(config_file_name: Path):
         try:
-            archive_directory = Path(Variable.get("ARCHIVE_DIRECTORY", default="./")) / Variable.get("PURPLE_AIR_WORKING_DIRECTORY", default="purple_air")
-            #Make sure the directory exists.
+            archive_directory = Path(
+                Variable.get("ARCHIVE_DIRECTORY", default="./")
+            ) / Variable.get("PURPLE_AIR_WORKING_DIRECTORY", default="purple_air")
+            # Make sure the directory exists.
             archive_directory.mkdir(parents=True, exist_ok=True)
 
-            base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./")) / Path(Variable.get("PURPLE_AIR_WORKING_DIRECTORY"))
+            base_dir = Path(Variable.get("BASE_WORKING_DIRECTORY", "./")) / Path(
+                Variable.get("PURPLE_AIR_WORKING_DIRECTORY")
+            )
 
             archive_time = datetime.now()
-            zipped_file = archive_directory / f"{archive_time.strftime('%Y%m%d_%H%M%S')}.zip"
+            zipped_file = (
+                archive_directory / f"{archive_time.strftime('%Y%m%d_%H%M%S')}.zip"
+            )
             zip_directory_relative(base_dir, zipped_file, True)
-            destination_archive_zip = archive_directory / f"{archive_time.strftime('%Y-%m-%d')}.zip"
+            destination_archive_zip = (
+                archive_directory / f"{archive_time.strftime('%Y-%m-%d')}.zip"
+            )
             add_to_archive_zip(zipped_file, destination_archive_zip)
             logger.info(f"Finished archiving files in {zipped_file}")
-
 
             logger.info("Completed archiving data files.")
         except Exception as e:
@@ -1128,7 +1339,6 @@ def purple_air_processing():
             return True
         return value
 
-
     def round_down_dt(dt, round_to):
         delta = timedelta(minutes=round_to)
         return datetime.min + math_floor((dt - datetime.min) / delta) * delta
@@ -1141,10 +1351,12 @@ def purple_air_processing():
     run_manifest = acquire_data(configuration_file_path, run_config)
     csv_files_to_process = run_manifest["saved_data_files"]
 
-    #We want to correct the headers from the Purple Air fields to our normalized names.
-    normalized_header_data_files = normalize_headers_task(configuration_file_path, csv_files_to_process)
+    # We want to correct the headers from the Purple Air fields to our normalized names.
+    normalized_header_data_files = normalize_headers_task(
+        configuration_file_path, csv_files_to_process
+    )
 
-    #qaqcd_data = qaqc_task(CONFIG, normalized_header_data_files)
+    # qaqcd_data = qaqc_task(CONFIG, normalized_header_data_files)
     initial_data_save_to_database = save_to_database_task.override(
         task_id="save_initial_data"
     )("initial_data_save", configuration_file_path, normalized_header_data_files)
@@ -1159,17 +1371,22 @@ def purple_air_processing():
 
     epa_corrected_data_save_to_database = save_to_database_task.override(
         task_id="save_ancillary_data"
-    )("ancillary_calculations_data_save", configuration_file_path, epa_corrected_data_files)
+    )(
+        "ancillary_calculations_data_save",
+        configuration_file_path,
+        epa_corrected_data_files,
+    )
 
-    aqi_data_files = ancillary_calculations_aqi(configuration_file_path,
-                                                epa_corrected_data_files,
-                                                run_manifest["start_timestamp"],
-                                                run_manifest["end_timestamp"],
-                                                run_manifest["source"],
-                                                )
-    aqi_data_save_to_database = save_to_database_task.override(
-        task_id="save_aqi_data"
-    )("aqi_calculations_data_save", configuration_file_path, aqi_data_files)
+    aqi_data_files = ancillary_calculations_aqi(
+        configuration_file_path,
+        epa_corrected_data_files,
+        run_manifest["start_timestamp"],
+        run_manifest["end_timestamp"],
+        run_manifest["source"],
+    )
+    aqi_data_save_to_database = save_to_database_task.override(task_id="save_aqi_data")(
+        "aqi_calculations_data_save", configuration_file_path, aqi_data_files
+    )
 
     archive = archive_task(configuration_file_path)
 
@@ -1178,5 +1395,6 @@ def purple_air_processing():
     initial_data_save_to_database >> epa_corrected_data_files
     epa_corrected_data_save_to_database >> aqi_data_files
     aqi_data_save_to_database >> archive
+
 
 purple_air_processing()

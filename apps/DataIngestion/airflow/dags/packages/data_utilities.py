@@ -8,19 +8,22 @@ from observationsdatabase.xenia_obs_map import Organization
 
 
 def load_config_file(configuration_file: Path) -> List[Any]:
-    '''
-
-    '''
+    """ """
     configuration_data = json.load(open(configuration_file))
     organizations_setup = []
     # Build our org and platform objects.
-    for organization in configuration_data['organizations']:
+    for organization in configuration_data["organizations"]:
         organizations_setup.append(Organization().from_dict(organization))
 
     return organizations_setup
 
 
-def data_gap_check(data_frame: pd.DataFrame, date_time_field: str, gap_threshold: str , sort_df: bool = True) -> pd.DataFrame:
+def data_gap_check(
+    data_frame: pd.DataFrame,
+    date_time_field: str,
+    gap_threshold: str,
+    sort_df: bool = True,
+) -> pd.DataFrame:
     """
     Identifies rows in a time-ordered DataFrame where the elapsed time since the
     previous row exceeds a specified threshold.
@@ -64,10 +67,11 @@ def data_gap_check(data_frame: pd.DataFrame, date_time_field: str, gap_threshold
                 errors="coerce",
             )
 
-            data_frame['DateTimeStamp'] = pd.to_datetime(data_frame[date_time_field],
-                                                               format="%Y-%m-%dT%H:%M:%SZ")
-            data_frame.sort_values(by='DateTimeStamp', inplace=True)
-            data_frame.drop(columns='DateTimeStamp', inplace=True)
+            data_frame["DateTimeStamp"] = pd.to_datetime(
+                data_frame[date_time_field], format="%Y-%m-%dT%H:%M:%SZ"
+            )
+            data_frame.sort_values(by="DateTimeStamp", inplace=True)
+            data_frame.drop(columns="DateTimeStamp", inplace=True)
         data_frame["gap"] = data_frame[date_time_field].diff()
         gaps = data_frame[data_frame["gap"] > pd.to_timedelta(gap_threshold)]
     except Exception as e:
@@ -103,12 +107,16 @@ def notify_processing(stage: str, messages: list[str], success: bool = False) ->
         notifier = send_smtp_notification(
             from_email="terrashoredata@gmail.com",
             to=dag.default_args["email"],
-            subject="{{ dag.dag_id }} processing " + subject_outcome + " during {{ processing_stage }}",
+            subject="{{ dag.dag_id }} processing "
+            + subject_outcome
+            + " during {{ processing_stage }}",
             html_content="<pre>{{ processing_message | e }}</pre>",
         )
         notifier({**context, "processing_stage": stage, "processing_message": message})
     except Exception:
-        logging.getLogger(__name__).exception("Could not send the %s %s email", stage, outcome)
+        logging.getLogger(__name__).exception(
+            "Could not send the %s %s email", stage, outcome
+        )
 
 
 def notify_processing_failures(stage: str, failures: list[str]) -> None:
@@ -180,7 +188,9 @@ def qaqc_files(
                     if threshold is not None and threshold <= 0:
                         raise ValueError("Spike thresholds must be positive")
                 if suspect is not None and fail is not None and suspect > fail:
-                    raise ValueError("Spike suspect threshold must not exceed fail threshold")
+                    raise ValueError(
+                        "Spike suspect threshold must not exceed fail threshold"
+                    )
             if test_name == "flat_line_test":
                 needs_time = True
                 if options.get("tolerance", 0) <= 0:
@@ -188,7 +198,9 @@ def qaqc_files(
                 suspect = options["suspect_threshold"]
                 fail = options["fail_threshold"]
                 if not 0 < suspect <= fail:
-                    raise ValueError("Flat-line thresholds must satisfy 0 < suspect <= fail")
+                    raise ValueError(
+                        "Flat-line thresholds must satisfy 0 < suspect <= fail"
+                    )
     if needs_time and not date_time_field:
         raise ValueError("date_time_field is required for flat-line and spike checks")
 
@@ -221,11 +233,15 @@ def qaqc_files(
             ordered = frame.loc[order]
             times = times.loc[order].dt.tz_localize(None).to_numpy()
         for column, tests in checks.items():
-            values = pd.to_numeric(ordered[column], errors="raise").to_numpy(dtype=float)
+            values = pd.to_numeric(ordered[column], errors="raise").to_numpy(
+                dtype=float
+            )
             for test_name, options in tests.items():
                 flag_column = f"F_{column}_{test_name}"
                 if flag_column in frame.columns:
-                    raise ValueError(f"Flag column already exists in {source}: {flag_column}")
+                    raise ValueError(
+                        f"Flag column already exists in {source}: {flag_column}"
+                    )
                 if ordered.empty:
                     flags = pd.Series(index=ordered.index, dtype="uint8")
                 else:

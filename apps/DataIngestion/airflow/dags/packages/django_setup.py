@@ -3,6 +3,7 @@ import sys
 
 _DJANGO_READY = False
 
+
 def setup_django():
     global _DJANGO_READY
 
@@ -31,6 +32,8 @@ def setup_django():
 
     _DJANGO_READY = True
 
+
 def close_django_connections():
     from django.db import connections
+
     connections.close_all()

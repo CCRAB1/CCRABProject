@@ -60,8 +60,7 @@ output_template = Template("""
 """)
 
 
-
-#remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
+# remote_debug = os.getenv("AIRFLOW_REMOTE_DEBUG", "False")
 remote_debug = "False"
 if remote_debug == "True":
     import pydevd_pycharm
@@ -76,29 +75,32 @@ if remote_debug == "True":
     )
 
 default_args = {
-    'owner': 'airflow',
-    'email': ['ChiefDan@gmail.com', 'info@ccrabsc.org'],
-    'email_on_failure': True,
-    'email_on_retry': False,
-    'start_date': pendulum.datetime(2026, 1, 1, tz="UTC")
+    "owner": "airflow",
+    "email": ["ChiefDan@gmail.com", "info@ccrabsc.org"],
+    "email_on_failure": True,
+    "email_on_retry": False,
+    "start_date": pendulum.datetime(2026, 1, 1, tz="UTC"),
 }
+
 
 @dag(
     dag_id="check_data_flow",
     schedule="*/30 1-23 * * *",
     max_active_runs=1,
     catchup=False,
-    tags=["alerts","ccrab"],
+    tags=["alerts", "ccrab"],
     default_args=default_args,
 )
 def check_data_flow():
     @task()
     def most_current_record(**context) -> Dict[str, Any]:
         try:
-            unique_run_id = context['run_id']
+            unique_run_id = context["run_id"]
             logger.info("Query most current records for platforms.")
             now_time = datetime.now(tz=pytz.UTC)
-            base_directory = (Path(Variable.get("BASE_PROCESSING_DIRECTORY")) / Variable.get("DATA_FLOW_CHECK"))
+            base_directory = Path(
+                Variable.get("BASE_PROCESSING_DIRECTORY")
+            ) / Variable.get("DATA_FLOW_CHECK")
             logger.info(f"Base directory: {base_directory}")
             # Make sure out destination directory exists.
             base_directory.mkdir(parents=True, exist_ok=True)
@@ -116,8 +118,7 @@ def check_data_flow():
             # descending order plus [:1] selects only the newest m_date, and the
             # existing (platform_handle, m_date) index supports this lookup.
             latest_observation = (
-                Multi_obs.objects
-                .filter(
+                Multi_obs.objects.filter(
                     platform_handle=OuterRef("platform_handle"),
                     m_date__isnull=False,
                 )
@@ -131,8 +132,7 @@ def check_data_flow():
             # dictionaries, which DataFrame.from_records can consume directly.
             # A Platform with no observation is retained with latest_m_date=None.
             platforms = (
-                Platform.objects
-                .filter(active=1)
+                Platform.objects.filter(active=1)
                 .annotate(latest_m_date=Subquery(latest_observation))
                 .values(
                     "row_id",
@@ -144,7 +144,9 @@ def check_data_flow():
             )
             df = pd.DataFrame.from_records(platforms)
             for index, row in df.iterrows():
-                logger.info(f"{row['platform_handle']} last reported: {row['latest_m_date']}")
+                logger.info(
+                    f"{row['platform_handle']} last reported: {row['latest_m_date']}"
+                )
             output_file = base_directory / f"check_data_flow-{now_time.timestamp()}.csv"
             df.to_csv(output_file, index=False)
 
@@ -154,8 +156,7 @@ def check_data_flow():
             # used only to identify the DataSource; none of its status, dates, or
             # settings participate in the monitoring decision.
             monitored_platforms = (
-                Platform.objects
-                .filter(
+                Platform.objects.filter(
                     active=1,
                     platformsource__data_source_id__active=1,
                     platformsource__data_source_id__freshness_monitoring_enabled=True,
@@ -166,7 +167,6 @@ def check_data_flow():
                 # per-platform queries.
                 .annotate(
                     latest_m_date=Subquery(latest_observation),
-
                     # Keep source identity for incident audit details.
                     data_source_row_id=F("platformsource__data_source_id__row_id"),
                     data_source_key=F("platformsource__data_source_id__key"),
@@ -177,12 +177,12 @@ def check_data_flow():
                     repeat_alert_after=F(
                         "platformsource__data_source_id__repeat_alert_after"
                     ),
-                send_recovery_alert=F(
-                    "platformsource__data_source_id__send_recovery_alert"
-                ),
-                alert_recipients=F(
-                    "platformsource__data_source_id__alert_recipients"
-                ),
+                    send_recovery_alert=F(
+                        "platformsource__data_source_id__send_recovery_alert"
+                    ),
+                    alert_recipients=F(
+                        "platformsource__data_source_id__alert_recipients"
+                    ),
                 )
                 # Return dictionaries containing only the fields needed for
                 # classification and incident persistence. This avoids constructing
@@ -198,10 +198,10 @@ def check_data_flow():
                     "data_source_key",
                     "stale_after",
                     "never_reported_after",
-                "repeat_alert_after",
-                "send_recovery_alert",
-                "alert_recipients",
-            )
+                    "repeat_alert_after",
+                    "send_recovery_alert",
+                    "alert_recipients",
+                )
             )
             # Extract IDs from the already-evaluated monitored-platform result so
             # all open incidents can be fetched with one platform_id IN (...) query.
@@ -209,21 +209,19 @@ def check_data_flow():
             platform_ids = []
             logger.info(f"{len(monitored_platforms)} platforms have stale data.")
             for platform_source in monitored_platforms:
-                platform_ids.append(platform_source['row_id'])
-                logger.info(f"Platform: {platform_source['platform_handle']} is stale, latest_m_date: {platform_source['latest_m_date']}")
+                platform_ids.append(platform_source["row_id"])
+                logger.info(
+                    f"Platform: {platform_source['platform_handle']} is stale, latest_m_date: {platform_source['latest_m_date']}"
+                )
 
             # Run incident reads and writes in one transaction. select_for_update()
             # places row-level locks on existing unresolved incidents until the
             # transaction commits, preventing concurrent runs from updating or
             # resolving those same incident rows at the same time.
             with transaction.atomic():
-                open_incidents = (
-                    Platform_status.objects
-                    .select_for_update()
-                    .filter(
-                        platform_id_id__in=platform_ids,
-                        resolved_at__isnull=True,
-                    )
+                open_incidents = Platform_status.objects.select_for_update().filter(
+                    platform_id_id__in=platform_ids,
+                    resolved_at__isnull=True,
                 )
 
                 # Convert the incident queryset into a platform_id -> incident map.
@@ -246,8 +244,7 @@ def check_data_flow():
                     # A source-specific never-reported threshold is optional; when
                     # absent, use the normal stale-data threshold.
                     never_reported_after = (
-                        platform_record["never_reported_after"]
-                        or stale_after
+                        platform_record["never_reported_after"] or stale_after
                     )
 
                     # Preserve the source identity in the incident while incidents
@@ -358,7 +355,8 @@ def check_data_flow():
             raise e
         finally:
             close_django_connections()
-        return {'timestamp': now_time.timestamp(), 'output_file': str(output_file)}
+        return {"timestamp": now_time.timestamp(), "output_file": str(output_file)}
+
     @task()
     def send_alerts(**context):
         logger.info("Beginning the send_alerts task")
@@ -369,11 +367,15 @@ def check_data_flow():
         from django.db.models.functions import Now
         from platforms_app.models import Platform_status
 
-        def write_output_file(output_file_name: Path, run_date: datetime, site_data_list: []):
+        def write_output_file(
+            output_file_name: Path, run_date: datetime, site_data_list: []
+        ):
             try:
-                with open(output_file_name, 'w') as report_out_file:
-                    results_report = output_template.render(run_date=run_date.strftime("%Y-%m-%d %H:%M"),
-                                                            site_data_list=site_data_list)
+                with open(output_file_name, "w") as report_out_file:
+                    results_report = output_template.render(
+                        run_date=run_date.strftime("%Y-%m-%d %H:%M"),
+                        site_data_list=site_data_list,
+                    )
                     report_out_file.write(results_report)
                     return results_report
             except TypeError:
@@ -388,8 +390,9 @@ def check_data_flow():
             send_email(
                 to=recipients,
                 subject=f"CCRAB Stale or Missing Data Report for {run_date.strftime('%Y-%m-%d %H:%M')}",
-                html_content=alert_report
+                html_content=alert_report,
             )
+
         def get_alerts() -> List[Any]:
             # This relation path reaches the repeat interval configured on the
             # DataSource associated with each incident's Platform. Keeping the
@@ -402,8 +405,7 @@ def check_data_flow():
             # evaluated by PostgreSQL, so Airflow does not need to retrieve every
             # open incident and compare timestamps in Python.
             alert_list = (
-                Platform_status.objects
-                .filter(
+                Platform_status.objects.filter(
                     # OPEN and ACKNOWLEDGED are both unresolved operational states.
                     # resolved_at is checked as an additional guard and matches the
                     # platform_status database constraint.
@@ -425,12 +427,13 @@ def check_data_flow():
                     data_source_key=F(
                         "platform_id__platformsource__data_source_id__key"
                     ),
-                    recipient_list=F("platform_id__platformsource__data_source_id__alert_recipients"),
+                    recipient_list=F(
+                        "platform_id__platformsource__data_source_id__alert_recipients"
+                    ),
                     repeat_alert_after=F(repeat_interval),
                     send_recovery_alert=F(
                         "platform_id__platformsource__data_source_id__send_recovery_alert"
                     ),
-
                     # Calculate the next eligible repeat time in SQL:
                     # last successful notification + configured repeat interval.
                     # If either operand is NULL, next_notification_at is NULL.
@@ -447,12 +450,10 @@ def check_data_flow():
                         ],
                         resolved_at__isnull=True,
                     )
-
                     & (
                         # A NULL last_notified_at identifies an incident that has never
                         # been emailed, so it is immediately eligible for its first alert.
                         Q(last_notified_at__isnull=True)
-
                         # A previously notified incident is eligible again only when a
                         # repeat interval is configured and its calculated next time has
                         # arrived. The explicit non-null test documents that a blank
@@ -462,7 +463,7 @@ def check_data_flow():
                             next_notification_at__lte=Now(),
                         )
                     )
-                        # Resolved incidents needing a recovery notification.
+                    # Resolved incidents needing a recovery notification.
                     | Q(
                         status=Platform_status.Status.RESOLVED,
                         resolved_at__isnull=False,
@@ -470,7 +471,6 @@ def check_data_flow():
                         last_notified_at__isnull=False,
                         last_notified_at__lt=F("resolved_at"),
                     )
-
                 )
                 # Process the most overdue repeat notifications first. Initial
                 # alerts have a NULL next_notification_at and are still included by
@@ -484,25 +484,22 @@ def check_data_flow():
             # Update the selected incidents after notification processing.
             # Rechecking unresolved state prevents a concurrently resolved incident
             # from being marked as notified after it has recovered.
-            updated_count = (
-                Platform_status.objects
-                .filter(
-                    row_id__in=alert_id_list,
-                    resolved_at__isnull=True,
-                    status__in=[
-                        Platform_status.Status.OPEN,
-                        Platform_status.Status.ACKNOWLEDGED,
-                    ],
-                )
-                .update(
-                    # QuerySet.update() generates one SQL UPDATE. F() performs the
-                    # increment inside PostgreSQL, avoiding a read/modify/write race
-                    # and preserving the correct count across concurrent workers.
-                    last_notified_at=report_time,
-                    notification_count=F("notification_count") + 1,
-                    row_update_date=report_time,
-                )
+            updated_count = Platform_status.objects.filter(
+                row_id__in=alert_id_list,
+                resolved_at__isnull=True,
+                status__in=[
+                    Platform_status.Status.OPEN,
+                    Platform_status.Status.ACKNOWLEDGED,
+                ],
+            ).update(
+                # QuerySet.update() generates one SQL UPDATE. F() performs the
+                # increment inside PostgreSQL, avoiding a read/modify/write race
+                # and preserving the correct count across concurrent workers.
+                last_notified_at=report_time,
+                notification_count=F("notification_count") + 1,
+                row_update_date=report_time,
             )
+
         alert_list = []
         try:
             alert_list = get_alerts()
@@ -511,34 +508,48 @@ def check_data_flow():
             raise e
         finally:
             report_time = datetime.now(pytz.UTC)
-            template_data = {'opened': [], 'recovered': []}
+            template_data = {"opened": [], "recovered": []}
             alert_ids = []
             send_alerts = False
             for alert in alert_list:
                 logger.info(f"Sending alert for {alert.platform_id.platform_handle}")
                 if type(alert.last_observation_at) == datetime:
-                    last_reported = alert.last_observation_at.strftime("%Y-%m-%d %H:%M:%S")
+                    last_reported = alert.last_observation_at.strftime(
+                        "%Y-%m-%d %H:%M:%S"
+                    )
                 elif alert.last_observation_at is None:
                     last_reported = "Never reported"
                 else:
                     last_reported = alert.last_observation_at
                 if alert.status == Platform_status.Status.RESOLVED:
-                    template_data['recovered'].append({'short_name': alert.platform_id.short_name,
-                                                       last_reported: last_reported,})
+                    template_data["recovered"].append(
+                        {
+                            "short_name": alert.platform_id.short_name,
+                            last_reported: last_reported,
+                        }
+                    )
                 else:
-                    template_data['opened'].append({'short_name': alert.platform_id.short_name,
-                                          'last_reported': last_reported})
+                    template_data["opened"].append(
+                        {
+                            "short_name": alert.platform_id.short_name,
+                            "last_reported": last_reported,
+                        }
+                    )
                 alert_ids.append(alert.row_id)
                 send_alerts = True
-            #If we're sending alerts, update the last_notified_at field for the open alerts.
+            # If we're sending alerts, update the last_notified_at field for the open alerts.
             if len(alert_ids):
                 logger.info(f"Updating last_notified_at for alert ids: {alert_ids}")
                 update_last_notified(alert_ids, report_time)
             close_django_connections()
             if send_alerts:
                 logger.info("Sending alerts")
-                base_directory = (Path(Variable.get("BASE_PROCESSING_DIRECTORY")) / Variable.get("DATA_FLOW_CHECK"))
-                out_filename = base_directory / f"alert_report-{report_time.timestamp()}.html"
+                base_directory = Path(
+                    Variable.get("BASE_PROCESSING_DIRECTORY")
+                ) / Variable.get("DATA_FLOW_CHECK")
+                out_filename = (
+                    base_directory / f"alert_report-{report_time.timestamp()}.html"
+                )
                 report = write_output_file(out_filename, report_time, template_data)
                 dag_emails = current_dag.default_args.get("email")
                 send_email_alert(report_time, report, recipients=dag_emails)
@@ -549,5 +560,6 @@ def check_data_flow():
     send_alerts_task = send_alerts()
 
     latest_records >> send_alerts_task
+
 
 check_data_flow()
