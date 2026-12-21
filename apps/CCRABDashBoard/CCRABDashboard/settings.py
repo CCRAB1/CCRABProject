@@ -10,13 +10,13 @@ https://docs.djangoproject.com/en/5.2/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
+
 import sys
 from ctypes.util import find_library
 from datetime import timedelta
 from pathlib import Path
 
 import environ
-
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -27,7 +27,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 env = environ.Env()
-environ.Env.read_env(str(BASE_DIR / '.env'))
+environ.Env.read_env(str(BASE_DIR / ".env"))
 
 
 def _clean_env_list(raw_values):
@@ -39,7 +39,9 @@ def _clean_env_list(raw_values):
     return cleaned_values
 
 
-is_running_in_docker = env.bool("DJANGO_IN_DOCKER", default=Path("/.dockerenv").exists())
+is_running_in_docker = env.bool(
+    "DJANGO_IN_DOCKER", default=Path("/.dockerenv").exists()
+)
 default_gdal_library_path = "/opt/homebrew/opt/gdal/lib/libgdal.dylib"
 default_geos_library_path = "/opt/homebrew/opt/geos/lib/libgeos_c.dylib"
 if is_running_in_docker:
@@ -57,22 +59,26 @@ if geos_library_path:
 # Shared asset locations:
 # - MEDIA_ROOT stores user-uploaded files from all apps (app-specific subfolders via upload_to).
 # - STATIC_ROOT is the collectstatic output directory.
-STATIC_URL = '/static/'
-STATICFILES_DIRS = [BASE_DIR / 'static']
-STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATIC_URL = "/static/"
+STATICFILES_DIRS = [BASE_DIR / "static"]
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
-MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
 RESOURCE_FILE_MAX_BYTES = 100 * 1024 * 1024
 RESOURCE_FILES_PER_UPLOAD = 10
 
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-default_secret_key = "django-insecure-ux7u)^woco3$_@atw=7b52dm@@xpd=79a5y-9ir)5rtu=panq4"
-secret_key = env("DJANGO_SECRET_KEY", default=env("SECRET_KEY", default=default_secret_key))
+default_secret_key = (
+    "django-insecure-ux7u)^woco3$_@atw=7b52dm@@xpd=79a5y-9ir)5rtu=panq4"
+)
+secret_key = env(
+    "DJANGO_SECRET_KEY", default=env("SECRET_KEY", default=default_secret_key)
+)
 if not secret_key or secret_key == "your-secret-key-here-change-in-production":
     SECRET_KEY = default_secret_key
 else:
@@ -103,12 +109,12 @@ SESSION_COOKIE_SECURE = env.bool("DJANGO_SESSION_COOKIE_SECURE", default=not DEB
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
-    'django.contrib.auth',
-    'django.contrib.contenttypes',
-    'django.contrib.sessions',
-    'django.contrib.messages',
-    'django.contrib.staticfiles',
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
     "django.contrib.gis",  # GeoDjango
     "django.contrib.postgres",
     "rest_framework",
@@ -116,16 +122,14 @@ INSTALLED_APPS = [
     "platforms_app.apps.PlatformsAppConfig",
     "projects_catalog.apps.ProjectsCatalogConfig",
     "projects_catalog.summernote.CatalogSummernoteConfig",
-    "corsheaders"
+    "corsheaders",
 ]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
-    "DEFAULT_PERMISSION_CLASSES": (
-        "rest_framework.permissions.IsAuthenticated",
-    ),
+    "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
 }
 
 SIMPLE_JWT = {
@@ -135,38 +139,36 @@ SIMPLE_JWT = {
 }
 
 MIDDLEWARE = [
-    'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
-    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
-
 ]
 
-ROOT_URLCONF = 'CCRABDashboard.urls'
+ROOT_URLCONF = "CCRABDashboard.urls"
 
 TEMPLATES = [
     {
-        'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [BASE_DIR / 'templates']
-        ,
-        'APP_DIRS': True,
-        'OPTIONS': {
-            'context_processors': [
-                'django.template.context_processors.request',
-                'django.contrib.auth.context_processors.auth',
-                'django.contrib.messages.context_processors.messages',
-                'CCRABDashboard.context_processors.frontend_api_auth',
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "templates"],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+                "CCRABDashboard.context_processors.frontend_api_auth",
             ],
         },
     },
 ]
 
-WSGI_APPLICATION = 'CCRABDashboard.wsgi.application'
+WSGI_APPLICATION = "CCRABDashboard.wsgi.application"
 
 
 # Database
@@ -182,35 +184,34 @@ DATABASES = {
         "OPTIONS": {
             # Ensure Django creates / migrates in schema 'django' while still being able to read 'public'
             "options": "-c search_path=django,public"
-        }
-
+        },
     }
 }
 
-'''
+"""
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
-'''
+"""
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
     {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
+        "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
+        "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator",
     },
 ]
 
@@ -218,9 +219,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = "en-us"
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = "UTC"
 
 USE_I18N = True
 
@@ -237,7 +238,7 @@ CORS_ALLOWED_ORIGINS = _clean_env_list(raw_cors_allowed_origins)
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGGING = {
     "version": 1,

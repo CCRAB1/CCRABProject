@@ -2,8 +2,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.contrib.gis.db import models as gis_models
+from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.db.models import Q
@@ -50,7 +50,9 @@ class Neighborhood(models.Model):
         db_table = '"projects"."neighborhoods"'
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(models.functions.Lower("name"), name="unique_neighborhood_name_ci"),
+            models.UniqueConstraint(
+                models.functions.Lower("name"), name="unique_neighborhood_name_ci"
+            ),
         ]
 
     def __str__(self):
@@ -70,7 +72,9 @@ class ProjectCatalogPage(TimestampedModel):
     project_lead_phone = models.TextField(blank=True, null=True)
 
     neighborhoods = models.ManyToManyField(
-        Neighborhood, blank=True, related_name="projects",
+        Neighborhood,
+        blank=True,
+        related_name="projects",
         db_table='"projects"."project_catalog_page_neighborhoods"',
     )
     start_date = models.DateTimeField(blank=True, null=True)
@@ -99,7 +103,9 @@ class ProjectCatalogPage(TimestampedModel):
         constraints = [
             models.CheckConstraint(
                 name="project_dates_ok",
-                condition=Q(end_date__isnull=True) | Q(start_date__isnull=True) | Q(end_date__gte=models.F("start_date")),
+                condition=Q(end_date__isnull=True)
+                | Q(start_date__isnull=True)
+                | Q(end_date__gte=models.F("start_date")),
             )
         ]
 
@@ -174,7 +180,11 @@ class ProjectPicture(TimestampedModel):
     name = models.TextField(blank=True, null=True)
     picture_path = models.FileField(
         upload_to=project_picture_upload_to,
-        validators=[FileExtensionValidator(allowed_extensions=["jpg", "jpeg", "png", "gif", "webp"])],
+        validators=[
+            FileExtensionValidator(
+                allowed_extensions=["jpg", "jpeg", "png", "gif", "webp"]
+            )
+        ],
         blank=True,
         null=True,
         max_length=512,
@@ -325,17 +335,39 @@ def resource_file_upload_to(instance, filename):
 
 
 class HostingLocationFile(TimestampedModel):
-    hosting_location = models.ForeignKey(HostingLocation, on_delete=models.CASCADE, related_name="files")
-    file = models.FileField(upload_to=resource_file_upload_to, max_length=512, validators=[
-        validate_resource_file,
-        FileExtensionValidator(allowed_extensions=["pdf", "csv", "txt", "json", "geojson", "zip", "xlsx", "xls", "docx", "png", "jpg", "jpeg", "webp"]),
-    ])
+    hosting_location = models.ForeignKey(
+        HostingLocation, on_delete=models.CASCADE, related_name="files"
+    )
+    file = models.FileField(
+        upload_to=resource_file_upload_to,
+        max_length=512,
+        validators=[
+            validate_resource_file,
+            FileExtensionValidator(
+                allowed_extensions=[
+                    "pdf",
+                    "csv",
+                    "txt",
+                    "json",
+                    "geojson",
+                    "zip",
+                    "xlsx",
+                    "xls",
+                    "docx",
+                    "png",
+                    "jpg",
+                    "jpeg",
+                    "webp",
+                ]
+            ),
+        ],
+    )
     title = models.CharField(max_length=255, blank=True)
     original_name = models.CharField(max_length=255, editable=False)
     size = models.PositiveBigIntegerField(editable=False, default=0)
 
     class Meta:
-        db_table = '\"projects\".\"hosting_location_files\"'
+        db_table = '"projects"."hosting_location_files"'
         ordering = ["id"]
 
     def save(self, *args, **kwargs):

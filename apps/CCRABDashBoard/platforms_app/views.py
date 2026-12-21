@@ -1,25 +1,29 @@
-from typing import List, Dict, Any
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from django.db.models import BooleanField, F, OuterRef, Prefetch, Q, Subquery, Value
 from django.db.models.functions import Coalesce
-from django.http import Http404, JsonResponse, request
+from django.http import Http404, JsonResponse
 from django.shortcuts import render
+from geojson import Feature, Point
+from json_timeseries import JtsDocument, TimeSeries, TsRecord
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
 from CCRABDashboard.api_permissions import HasPrivateApiAccess
-from rest_framework.permissions import AllowAny, IsAuthenticated
-from json_timeseries import TsRecord, TimeSeries, JtsDocument
-import logging
-from datetime import datetime, timedelta, timezone
-from geojson import Feature, Point
+
+from .catalog_categories import group_catalog_platforms
 from .models import (
+    Multi_obs,
     Platform,
     PlatformSensorDisplay,
+    PlatformSource,
     Sensor,
     SourceObservationMap,
-    PlatformSource,
     served_sensor_queryset,
 )
 from .serializers import (
@@ -28,20 +32,20 @@ from .serializers import (
     PlatformSerializer,
     PlatformSourceConfigurationSerializer,
 )
-from .models import Multi_obs
-from .catalog_categories import group_catalog_platforms
 
 logger = logging.getLogger(__name__)
 
+
 def get_client_ip(request):
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+    x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
     if x_forwarded_for:
         # The header can contain a comma-separated list of IPs; the first is the client
-        ip = x_forwarded_for.split(',')[0]
+        ip = x_forwarded_for.split(",")[0]
     else:
         # Fallback to direct remote address
-        ip = request.META.get('REMOTE_ADDR')
+        ip = request.META.get("REMOTE_ADDR")
     return ip
+
 
 def request_log(request, api_id, level, message, **kwargs):
     client_ip = get_client_ip(request=request)
@@ -95,11 +99,15 @@ def _platform_sensor_queryset(include_display_overrides=False):
             "m_type_id__m_scalar_type_id__uom_type_id",
         )
         .annotate(
-            obs_standard_name=F("m_type_id__m_scalar_type_id__obs_type_id__standard_name"),
+            obs_standard_name=F(
+                "m_type_id__m_scalar_type_id__obs_type_id__standard_name"
+            ),
             obs_definition=F("m_type_id__m_scalar_type_id__obs_type_id__definition"),
             info_url=F("m_type_id__m_scalar_type_id__obs_type_id__info_url"),
             uom_display=F("m_type_id__m_scalar_type_id__uom_type_id__display"),
-            uom_standard_name=F("m_type_id__m_scalar_type_id__uom_type_id__standard_name"),
+            uom_standard_name=F(
+                "m_type_id__m_scalar_type_id__uom_type_id__standard_name"
+            ),
             uom_definition=F("m_type_id__m_scalar_type_id__uom_type_id__definition"),
         )
         .order_by("obs_standard_name")
@@ -123,9 +131,13 @@ def _platform_sensor_queryset(include_display_overrides=False):
 
 def _served_sensor_ids_for_platform(platform_handle):
     """Return sensor IDs after applying source defaults and platform overrides."""
-    return _platform_sensor_queryset().filter(
-        platform_id__platform_handle=platform_handle,
-    ).values("row_id")
+    return (
+        _platform_sensor_queryset()
+        .filter(
+            platform_id__platform_handle=platform_handle,
+        )
+        .values("row_id")
+    )
 
 
 def _platform_queryset(include_sensor_display=False):
@@ -158,7 +170,9 @@ def _platform_collection_payload(query_params, request):
         )
 
     platforms = list(qs)
-    serialized = PlatformSerializer(platforms, many=True, context={"request": request}).data
+    serialized = PlatformSerializer(
+        platforms, many=True, context={"request": request}
+    ).data
     return serialized
 
 
@@ -201,7 +215,9 @@ def platform_collection_api(request):
 
 @api_view(["GET"])
 def platform_detail_api(request, short_name):
-    _, payload = _platform_detail_payload(request.query_params, request, short_name=short_name)
+    _, payload = _platform_detail_payload(
+        request.query_params, request, short_name=short_name
+    )
     return Response(payload)
 
 
@@ -240,6 +256,7 @@ def PlatformInfo(request, short_name=None):
         },
     )
 
+
 def _build_js_timeseries(queryset) -> dict[Any, Any]:
     platforms_docs = {}
     series_by_key = {}
@@ -263,16 +280,21 @@ def _build_js_timeseries(queryset) -> dict[Any, Any]:
         data_ts = series_by_key.get(series_key)
         if data_ts is None:
             ident = f"{observation_name} {s_order}"
-            data_ts = TimeSeries(identifier=ident,
-                                 name=observation_name,
-                                 units=obs_record["uom_display"] or obs_record["uom_standard_name"],
-                                 data_type='NUMBER')
+            data_ts = TimeSeries(
+                identifier=ident,
+                name=observation_name,
+                units=obs_record["uom_display"] or obs_record["uom_standard_name"],
+                data_type="NUMBER",
+            )
 
             jts_document.series.append(data_ts)
             series_by_key[series_key] = data_ts
 
-        data_ts.records.append(TsRecord(**{'timestamp': obs_record["m_date"],
-                                           'value': obs_record["m_value"]}))
+        data_ts.records.append(
+            TsRecord(
+                **{"timestamp": obs_record["m_date"], "value": obs_record["m_value"]}
+            )
+        )
 
     return platforms_docs
 
@@ -305,8 +327,7 @@ def _platforms_dataset_query(query_params, request, start_date=None, end_date=No
 
     platform_handles = [platform.platform_handle for platform in platforms]
     latest_rows = (
-        Multi_obs.objects
-        .filter(
+        Multi_obs.objects.filter(
             platform_handle__in=platform_handles,
             sensor_id__in=served_sensor_ids,
             m_date__isnull=False,
@@ -348,71 +369,68 @@ def _platforms_dataset_query(query_params, request, start_date=None, end_date=No
     for jts_document in platforms_jts_docs:
         doc = platforms_jts_docs[jts_document]
         json_docs[jts_document] = doc.toJSON()
-    serialized = PlatformSerializer(platforms,
-                                    many=True,
-                                    context={"request": request}).data
+    serialized = PlatformSerializer(
+        platforms, many=True, context={"request": request}
+    ).data
 
-    return {'platform_recs': serialized,
-            'platforms_jts_docs': json_docs}
+    return {"platform_recs": serialized, "platforms_jts_docs": json_docs}
 
 
 def PlatformCatalog(request):
-    serialized = _platform_collection_payload(request.GET, request)
-    #Build a list of platform_handles to use to get the past 24 hours of data.
-    end_date = datetime.now(tz=timezone.utc)
+    _platform_collection_payload(request.GET, request)
+    # Build a list of platform_handles to use to get the past 24 hours of data.
+    end_date = datetime.now(tz=UTC)
     start_date = end_date - timedelta(days=1)
-    platforms_datasets = _platforms_dataset_query(request.GET, request, start_date, end_date)
+    platforms_datasets = _platforms_dataset_query(
+        request.GET, request, start_date, end_date
+    )
     platforms_datasets["platform_categories"] = group_catalog_platforms(
         platforms_datasets["platform_recs"]["features"]
     )
 
-    return render(
-        request,
-        "platforms_catalog_base.html",
-        platforms_datasets    )
+    return render(request, "platforms_catalog_base.html", platforms_datasets)
 
 
 def PlatformMap(request):
     return render(request, "platforms_map.html")
 
-'''
+
+"""
 Internal system API
-'''
+"""
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, HasPrivateApiAccess])
 def platform_source_configuration(request):
 
     request_log(request, "platform_source_configuration", "DEBUG", "")
     data_source_key = request.query_params.get("data_source", "purple_air")
-    #Get the sensors we want a client to have access to display.
+    # Get the sensors we want a client to have access to display.
 
     observation_qs = (
-        SourceObservationMap.objects
-        .select_related(
+        SourceObservationMap.objects.select_related(
             "sensor_id",
             "sensor_id__m_type_id",
             "sensor_id__m_type_id__m_scalar_type_id",
             "sensor_id__m_type_id__m_scalar_type_id__obs_type_id",
             "sensor_id__m_type_id__m_scalar_type_id__uom_type_id",
         )
-        #.filter(active=1)
+        # .filter(active=1)
         .order_by("sensor_id__s_order", "source_obs")
     )
 
-    sensor_qs = (
-        Sensor.objects
-        .select_related(
-            "m_type_id",
-            "m_type_id__m_scalar_type_id",
-            "m_type_id__m_scalar_type_id__obs_type_id",
-            "m_type_id__m_scalar_type_id__uom_type_id",
-        )
-        .order_by("s_order")
-    )
+    sensor_qs = Sensor.objects.select_related(
+        "m_type_id",
+        "m_type_id__m_scalar_type_id",
+        "m_type_id__m_scalar_type_id__obs_type_id",
+        "m_type_id__m_scalar_type_id__uom_type_id",
+    ).order_by("s_order")
 
     platform_sources = (
-        PlatformSource.objects
-        .select_related("data_source_id", "platform_id", "platform_id__organization_id")
+        PlatformSource.objects.select_related(
+            "data_source_id", "platform_id", "platform_id__organization_id"
+        )
         .prefetch_related(
             Prefetch(
                 "sourceobservationmap_set",
@@ -443,23 +461,28 @@ def platform_source_configuration(request):
 
     config = {"organizations": []}
     org_ndx = {}
-    for platform_source, platform_payload in zip(platform_sources, serialized_platforms):
+    for platform_source, platform_payload in zip(
+        platform_sources, serialized_platforms, strict=False
+    ):
         organization = platform_source.platform_id.organization_id
         org_id = organization.row_id
-        #org_exists = [org_ndx for org_nfo in config["organizations"] if org_nfo["org_id"] == org_id]
+        # org_exists = [org_ndx for org_nfo in config["organizations"] if org_nfo["org_id"] == org_id]
         if len(org_ndx) == 0 or org_id not in org_ndx:
-        #if org_id not in config["organizations"]:
-            config["organizations"].append({
-                "org_id": org_id,
-                "short_name": organization.short_name,
-                "long_name": organization.long_name,
-                "platforms": [],
-            })
+            # if org_id not in config["organizations"]:
+            config["organizations"].append(
+                {
+                    "org_id": org_id,
+                    "short_name": organization.short_name,
+                    "long_name": organization.long_name,
+                    "platforms": [],
+                }
+            )
             org_ndx[org_id] = len(config["organizations"]) - 1
         ndx = org_ndx[org_id]
         config["organizations"][ndx]["platforms"].append(platform_payload)
 
     return Response(config)
+
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -467,14 +490,13 @@ def platform_configuration(request):
 
     request_log(request, "platform_configuration", "DEBUG", "")
     data_source_key = request.query_params.get("data_source", "purple_air")
-    #Get the sensors we want a client to have access to display.
+    # Get the sensors we want a client to have access to display.
 
     served_sensors = served_sensor_queryset()
     served_sensor_ids = served_sensors.values("row_id")
 
     observation_qs = (
-        SourceObservationMap.objects
-        .filter(sensor_id__in=served_sensor_ids)
+        SourceObservationMap.objects.filter(sensor_id__in=served_sensor_ids)
         .select_related(
             "sensor_id",
             "sensor_id__m_type_id",
@@ -482,24 +504,21 @@ def platform_configuration(request):
             "sensor_id__m_type_id__m_scalar_type_id__obs_type_id",
             "sensor_id__m_type_id__m_scalar_type_id__uom_type_id",
         )
-        #.filter(active=1)
+        # .filter(active=1)
         .order_by("sensor_id__s_order", "source_obs")
     )
 
-    sensor_qs = (
-        Sensor.objects
-        .select_related(
-            "m_type_id",
-            "m_type_id__m_scalar_type_id",
-            "m_type_id__m_scalar_type_id__obs_type_id",
-            "m_type_id__m_scalar_type_id__uom_type_id",
-        )
-        .order_by("s_order")
-    )
+    sensor_qs = Sensor.objects.select_related(
+        "m_type_id",
+        "m_type_id__m_scalar_type_id",
+        "m_type_id__m_scalar_type_id__obs_type_id",
+        "m_type_id__m_scalar_type_id__uom_type_id",
+    ).order_by("s_order")
 
     platform_sources = (
-        PlatformSource.objects
-        .select_related("data_source_id", "platform_id", "platform_id__organization_id")
+        PlatformSource.objects.select_related(
+            "data_source_id", "platform_id", "platform_id__organization_id"
+        )
         .prefetch_related(
             Prefetch(
                 "sourceobservationmap_set",
@@ -530,23 +549,28 @@ def platform_configuration(request):
 
     config = {"organizations": []}
     org_ndx = {}
-    for platform_source, platform_payload in zip(platform_sources, serialized_platforms):
+    for platform_source, platform_payload in zip(
+        platform_sources, serialized_platforms, strict=False
+    ):
         organization = platform_source.platform_id.organization_id
         org_id = organization.row_id
-        #org_exists = [org_ndx for org_nfo in config["organizations"] if org_nfo["org_id"] == org_id]
+        # org_exists = [org_ndx for org_nfo in config["organizations"] if org_nfo["org_id"] == org_id]
         if len(org_ndx) == 0 or org_id not in org_ndx:
-        #if org_id not in config["organizations"]:
-            config["organizations"].append({
-                "org_id": org_id,
-                "short_name": organization.short_name,
-                "long_name": organization.long_name,
-                "platforms": [],
-            })
+            # if org_id not in config["organizations"]:
+            config["organizations"].append(
+                {
+                    "org_id": org_id,
+                    "short_name": organization.short_name,
+                    "long_name": organization.long_name,
+                    "platforms": [],
+                }
+            )
             org_ndx[org_id] = len(config["organizations"]) - 1
         ndx = org_ndx[org_id]
         config["organizations"][ndx]["platforms"].append(platform_payload)
 
     return Response(config)
+
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -569,14 +593,14 @@ def platform_data_request(request):
             sensor_id__m_type_id__m_scalar_type_id__obs_type_id__standard_name=observation_name,
             sensor_id__s_order=s_order,
         )
-    #Get the platform metadata
-    platform_qs = Platform.objects.filter(platform_handle=platform_handle)\
-        .values("fixed_longitude","fixed_latitude")
+    # Get the platform metadata
+    platform_qs = Platform.objects.filter(platform_handle=platform_handle).values(
+        "fixed_longitude", "fixed_latitude"
+    )
 
     if len(platform_qs):
         queryset = (
-            Multi_obs.objects
-            .filter(
+            Multi_obs.objects.filter(
                 observation_filter,
                 m_date__gte=start_date,
                 m_date__lte=end_date,
@@ -610,35 +634,41 @@ def platform_data_request(request):
         )
         jts_document = JtsDocument()
         current_obs_type = None
-        first_row = None
-        for ndx, row in enumerate(queryset):
-            if ndx == 0:
-                first_row = row
+        for row in queryset:
             ident = f"{row['observation_name']} {row['s_order']}"
             if current_obs_type != ident:
-                data_ts = next((ts for ts in jts_document.series if ts.identifier == ident), None)
+                data_ts = next(
+                    (ts for ts in jts_document.series if ts.identifier == ident), None
+                )
                 if data_ts is None:
-                    data_ts = TimeSeries(identifier=ident,
-                                         name=row["observation_name"],
-                                         units=row["uom_display"] or row["uom_standard_name"],
-                                         data_type='NUMBER')
+                    data_ts = TimeSeries(
+                        identifier=ident,
+                        name=row["observation_name"],
+                        units=row["uom_display"] or row["uom_standard_name"],
+                        data_type="NUMBER",
+                    )
                     jts_document.series.append(data_ts)
                 current_obs_type = ident
-            data_ts.records.append(TsRecord(**{'timestamp': row["m_date"],
-                                               'value': row["m_value"]}))
-        feature_rec = Feature(geometry=Point((platform_qs[0]['fixed_longitude'], platform_qs[0]['fixed_latitude'])),
-                              properties={
-                                "platform_handle": platform_handle,
-                                "start_date": start_date.strftime("%Y-%m-%dT%H:%M:%S"),
-                                "end_date": end_date.strftime("%Y-%m-%dT%H:%M:%S"),
-                                "timeseries": jts_document.toJSON() if len(jts_document.series) > 0 else [],
-
-                              })
+            data_ts.records.append(
+                TsRecord(**{"timestamp": row["m_date"], "value": row["m_value"]})
+            )
+        feature_rec = Feature(
+            geometry=Point(
+                (platform_qs[0]["fixed_longitude"], platform_qs[0]["fixed_latitude"])
+            ),
+            properties={
+                "platform_handle": platform_handle,
+                "start_date": start_date.strftime("%Y-%m-%dT%H:%M:%S"),
+                "end_date": end_date.strftime("%Y-%m-%dT%H:%M:%S"),
+                "timeseries": jts_document.toJSON()
+                if len(jts_document.series) > 0
+                else [],
+            },
+        )
         return Response(feature_rec)
     else:
         msg = f"{platform_handle} not available."
         return Response(
             {"platform_handle": [msg]},
             status=status.HTTP_400_BAD_REQUEST,
-
         )

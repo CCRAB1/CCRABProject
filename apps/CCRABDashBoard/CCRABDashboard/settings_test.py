@@ -1,4 +1,5 @@
 from .settings import *  # noqa: F403,F401
+from .settings import DATABASES, INSTALLED_APPS, env
 
 # Keep tests focused on apps that exist in this checkout.
 filtered_installed_apps = []

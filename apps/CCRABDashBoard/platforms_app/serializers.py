@@ -1,37 +1,51 @@
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
-from .models import (Platform, Sample, Sensor, M_type, M_scalar_type, Obs_type, Uom_type, Platform_type,
-                     Platform_images,
-                     SourceObservationMap, PlatformSource, Multi_obs,
-                     served_sensor_queryset)
 
+from .models import (
+    M_scalar_type,
+    M_type,
+    Obs_type,
+    Platform,
+    Platform_images,
+    Platform_type,
+    PlatformSource,
+    Sample,
+    Sensor,
+    SourceObservationMap,
+    Uom_type,
+    served_sensor_queryset,
+)
 
 
 class ObsTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Obs_type
-        fields = ('standard_name', 'definition', 'display', 'info_url')
+        fields = ("standard_name", "definition", "display", "info_url")
+
 
 class UomTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Uom_type
-        fields = ('display', 'standard_name', 'definition', 'display')
+        fields = ("display", "standard_name", "definition", "display")
+
 
 class MScalarTypeSerializer(serializers.ModelSerializer):
-    obs_type = ObsTypeSerializer(source='obs_type_id', read_only=True)
-    uom_type = UomTypeSerializer(source='uom_type_id', read_only=True)
+    obs_type = ObsTypeSerializer(source="obs_type_id", read_only=True)
+    uom_type = UomTypeSerializer(source="uom_type_id", read_only=True)
 
     class Meta:
         model = M_scalar_type
         # include whichever fields you want from M_scalar_type + nested objs
-        fields = ('obs_type', 'uom_type')
+        fields = ("obs_type", "uom_type")
+
 
 class MTypeSerializer(serializers.ModelSerializer):
-    m_scalar_type = MScalarTypeSerializer(source='m_scalar_type_id', read_only=True)
+    m_scalar_type = MScalarTypeSerializer(source="m_scalar_type_id", read_only=True)
 
     class Meta:
         model = M_type
-        fields = ('description', 'm_scalar_type')
+        fields = ("description", "m_scalar_type")
+
 
 class SensorAnnotatedSerializer(serializers.ModelSerializer):
     obs_standard_name = serializers.CharField(read_only=True)
@@ -45,46 +59,73 @@ class SensorAnnotatedSerializer(serializers.ModelSerializer):
     class Meta:
         model = Sensor
         fields = (
-            'short_name',
-            's_order',
-            'active',
-            'obs_standard_name',
-            'obs_definition',
-            'info_url',
-            'uom_display',
-            'uom_standard_name',
-            'uom_definition'
+            "short_name",
+            "s_order",
+            "active",
+            "obs_standard_name",
+            "obs_definition",
+            "info_url",
+            "uom_display",
+            "uom_standard_name",
+            "uom_definition",
         )
+
 
 class PlatformTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Platform_type
-        fields = ('type_name', 'description', 'short_name')
+        fields = ("type_name", "description", "short_name")
+
 
 class PlatformPicturesSerializer(serializers.ModelSerializer):
     filepath = serializers.FileField(use_url=True)
 
     class Meta:
         model = Platform_images
-        fields = ('row_id', 'name', 'description', 'filepath')
+        fields = ("row_id", "name", "description", "filepath")
+
 
 class PlatformSerializer(GeoFeatureModelSerializer):
     sensors = SensorAnnotatedSerializer(many=True, read_only=True)
     type_id = PlatformTypeSerializer(read_only=True)
-    #the_geom = serializers.SerializerMethodField()
-    images = PlatformPicturesSerializer(source="platform_images_set", many=True, read_only=True)
+    # the_geom = serializers.SerializerMethodField()
+    images = PlatformPicturesSerializer(
+        source="platform_images_set", many=True, read_only=True
+    )
+
     class Meta:
         model = Platform
         geo_field = "the_geom"
-        fields = ("begin_date", "end_date", "short_name", "long_name", "platform_handle", "description", "active", "fixed_latitude",
-                  "fixed_longitude", "type_id", "sensors", "neighborhood", "manufacturer", "serial_number",
-                  "firmware_version", "country_name", "city", "neighborhood", "images", "description", "url")
-    '''
+        fields = (
+            "begin_date",
+            "end_date",
+            "short_name",
+            "long_name",
+            "platform_handle",
+            "description",
+            "active",
+            "fixed_latitude",
+            "fixed_longitude",
+            "type_id",
+            "sensors",
+            "neighborhood",
+            "manufacturer",
+            "serial_number",
+            "firmware_version",
+            "country_name",
+            "city",
+            "neighborhood",
+            "images",
+            "description",
+            "url",
+        )
+
+    """
     def get_the_geom(self, obj):
         if obj.fixed_longitude is None or obj.fixed_latitude is None:
             return None
         return {"type": "Point", "coordinates": [obj.fixed_longitude, obj.fixed_latitude]}
-    '''
+    """
 
 
 class SensorDisplaySerializer(SensorAnnotatedSerializer):
@@ -167,7 +208,7 @@ class SourceObservationMapConfigurationSerializer(serializers.ModelSerializer):
         return _sensor_target_uom(obj.sensor_id)
 
     def get_target_obs(self, obj):
-        #if obj.sensor_id and obj.sensor_id.short_name:
+        # if obj.sensor_id and obj.sensor_id.short_name:
         #    return obj.sensor_id.short_name
         return _sensor_target_obs(obj.sensor_id)
 
@@ -207,7 +248,7 @@ class PlatformSourceConfigurationSerializer(serializers.ModelSerializer):
             "country_code",
             "neighborhood",
             "observations",
-            "active"
+            "active",
         )
 
     def get_observations(self, obj):
@@ -232,32 +273,30 @@ class PlatformSourceConfigurationSerializer(serializers.ModelSerializer):
 
         sensors = getattr(platform, "sensors", None)
         if sensors is None:
-            sensors = (
-                platform.sensor_set
-                .select_related(
-                    "m_type_id",
-                    "m_type_id__m_scalar_type_id",
-                    "m_type_id__m_scalar_type_id__obs_type_id",
-                    "m_type_id__m_scalar_type_id__uom_type_id",
-                )
-                .order_by("s_order")
-            )
+            sensors = platform.sensor_set.select_related(
+                "m_type_id",
+                "m_type_id__m_scalar_type_id",
+                "m_type_id__m_scalar_type_id__obs_type_id",
+                "m_type_id__m_scalar_type_id__uom_type_id",
+            ).order_by("s_order")
 
         for sensor in sensors:
             if sensor.row_id in mapped_sensor_ids:
                 continue
 
-            observations.append({
-                "source_obs": None,
-                "source_uom": None,
-                "source_active": 0,
-                "target_obs": _sensor_target_obs(sensor),
-                "target_uom": _sensor_target_uom(sensor),
-                "target_active": sensor.active,
-                "sensor_id": sensor.row_id,
-                "m_type_id": _sensor_m_type_id(sensor),
-                "s_order": sensor.s_order,
-            })
+            observations.append(
+                {
+                    "source_obs": None,
+                    "source_uom": None,
+                    "source_active": 0,
+                    "target_obs": _sensor_target_obs(sensor),
+                    "target_uom": _sensor_target_uom(sensor),
+                    "target_active": sensor.active,
+                    "sensor_id": sensor.row_id,
+                    "m_type_id": _sensor_m_type_id(sensor),
+                    "s_order": sensor.s_order,
+                }
+            )
 
         observations.sort(
             key=lambda observation: (
@@ -268,7 +307,6 @@ class PlatformSourceConfigurationSerializer(serializers.ModelSerializer):
             )
         )
         return observations
-
 
 
 class ObservationsRequestSerializer(serializers.Serializer):
@@ -313,7 +351,6 @@ class ObservationsRequestSerializer(serializers.Serializer):
         if not observations:
             raise serializers.ValidationError("At least one observation is required.")
 
-
         return observations
 
     def validate(self, attrs):
@@ -326,14 +363,16 @@ class ObservationsRequestSerializer(serializers.Serializer):
             )
 
         observation_names = []
-        for observation_name, s_order in observations:
+        for observation_name, _s_order in observations:
             observation_names.append(observation_name)
 
         available_observations = set(
-            served_sensor_queryset().filter(
+            served_sensor_queryset()
+            .filter(
                 platform_id__platform_handle=platform_handle,
                 m_type_id__m_scalar_type_id__obs_type_id__standard_name__in=observation_names,
-            ).values_list(
+            )
+            .values_list(
                 "m_type_id__m_scalar_type_id__obs_type_id__standard_name",
                 "s_order",
             )

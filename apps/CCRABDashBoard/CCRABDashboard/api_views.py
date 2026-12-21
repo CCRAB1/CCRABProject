@@ -16,14 +16,16 @@ class UserRegistrationSerializer(serializers.Serializer):
     def validate_username(self, value):
         user_model = get_user_model()
         if user_model.objects.filter(username=value).exists():
-            raise serializers.ValidationError("A user with that username already exists.")
+            raise serializers.ValidationError(
+                "A user with that username already exists."
+            )
         return value
 
     def validate_password(self, value):
         try:
             validate_password(value)
         except DjangoValidationError as error:
-            raise serializers.ValidationError(error.messages)
+            raise serializers.ValidationError(error.messages) from error
         return value
 
     def create(self, validated_data):

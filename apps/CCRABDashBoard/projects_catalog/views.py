@@ -12,7 +12,13 @@ from django.utils.text import slugify
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .forms import HostingLocationFormSet, ProjectCatalogEditorForm, ProjectLeadFormSet, ProjectPartnerFormSet, ProjectPhotoUploadForm
+from .forms import (
+    HostingLocationFormSet,
+    ProjectCatalogEditorForm,
+    ProjectLeadFormSet,
+    ProjectPartnerFormSet,
+    ProjectPhotoUploadForm,
+)
 from .models import Neighborhood, ProductType, ProjectCatalogPage
 from .serializers import ProjectCatalogPageSerializer
 
@@ -128,19 +134,15 @@ def _resource_title(location):
 
 
 def _project_queryset():
-    return (
-        ProjectCatalogPage.objects
-        .prefetch_related(
-            "neighborhoods",
-            "leads",
-            "partners",
-            "pictures",
-            "hosting_locations__product_types",
-            "hosting_locations__files",
-            "hosting_locations__product_category",
-        )
-        .order_by("id")
-    )
+    return ProjectCatalogPage.objects.prefetch_related(
+        "neighborhoods",
+        "leads",
+        "partners",
+        "pictures",
+        "hosting_locations__product_types",
+        "hosting_locations__files",
+        "hosting_locations__product_category",
+    ).order_by("id")
 
 
 def _resolve_project(code):
@@ -508,7 +510,9 @@ def projects_catalog_detail_editor(request, code):
     form = ProjectCatalogEditorForm(data, instance=project)
     lead_formset = ProjectLeadFormSet(data, instance=project, prefix="leads")
     partner_formset = ProjectPartnerFormSet(data, instance=project, prefix="partners")
-    hosting_formset = HostingLocationFormSet(data, request.FILES or None, instance=project, prefix="hosting_locations")
+    hosting_formset = HostingLocationFormSet(
+        data, request.FILES or None, instance=project, prefix="hosting_locations"
+    )
     photo_form = ProjectPhotoUploadForm(data, request.FILES or None, prefix="photo")
     if request.method == "POST":
         # Validate every section so all errors appear together, without partial saves.
@@ -517,10 +521,24 @@ def projects_catalog_detail_editor(request, code):
         partners_valid = partner_formset.is_valid()
         photo_valid = photo_form.is_valid()
         hosting_valid = hosting_formset.is_valid()
-        if project_valid and leads_valid and partners_valid and photo_valid and hosting_valid:
+        if (
+            project_valid
+            and leads_valid
+            and partners_valid
+            and photo_valid
+            and hosting_valid
+        ):
             with transaction.atomic():
                 edited_project = form.save(commit=False)
-                edited_project.save(update_fields=["project_description", "project_impact", "start_date", "end_date", "updated_at"])
+                edited_project.save(
+                    update_fields=[
+                        "project_description",
+                        "project_impact",
+                        "start_date",
+                        "end_date",
+                        "updated_at",
+                    ]
+                )
                 form.save_m2m()
                 lead_formset.save()
                 partner_formset.save()
@@ -529,17 +547,24 @@ def projects_catalog_detail_editor(request, code):
                     photo = photo_form.save(commit=False)
                     photo.project = edited_project
                     photo.save()
-            return redirect(reverse("projects_catalog_detail_editor", kwargs={"code": code}) + "?saved=1")
-    return render(request, "projects_catalog_detail_editor.html", {
-        "project_code": code,
-        "form": form,
-        "lead_formset": lead_formset,
-        "partner_formset": partner_formset,
-        "photo_form": photo_form,
-        "hosting_formset": hosting_formset,
-        "saved": request.GET.get("saved") == "1" and request.method != "POST",
-        "has_errors": request.method == "POST",
-    })
+            return redirect(
+                reverse("projects_catalog_detail_editor", kwargs={"code": code})
+                + "?saved=1"
+            )
+    return render(
+        request,
+        "projects_catalog_detail_editor.html",
+        {
+            "project_code": code,
+            "form": form,
+            "lead_formset": lead_formset,
+            "partner_formset": partner_formset,
+            "photo_form": photo_form,
+            "hosting_formset": hosting_formset,
+            "saved": request.GET.get("saved") == "1" and request.method != "POST",
+            "has_errors": request.method == "POST",
+        },
+    )
 
 
 def summernote_upload_disabled(request):

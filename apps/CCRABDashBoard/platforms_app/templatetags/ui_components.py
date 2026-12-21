@@ -1,4 +1,5 @@
 import uuid
+
 from django import template
 
 register = template.Library()
@@ -17,7 +18,7 @@ def image_carousel(
     items_desktop=3,
     gap="0.75rem",
     autoplay=False,
-    interval=5000,          # ms
+    interval=5000,  # ms
     loop=True,
     pause_on_hover=True,
 ):

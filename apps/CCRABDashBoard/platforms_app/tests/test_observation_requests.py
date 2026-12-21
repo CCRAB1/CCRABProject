@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
@@ -30,7 +30,13 @@ class ObservationParameterTests(SimpleTestCase):
 
     def test_rejects_missing_or_invalid_orders_and_empty_lists(self):
         serializer = ObservationsRequestSerializer()
-        for value in ("pm2_5", "pm2_5 one", "pm2_5 1.5", ", ,", "pm2_5 1,air_temperature"):
+        for value in (
+            "pm2_5",
+            "pm2_5 one",
+            "pm2_5 1.5",
+            ", ,",
+            "pm2_5 1,air_temperature",
+        ):
             with self.subTest(value=value):
                 with self.assertRaises(serializers.ValidationError):
                     serializer.validate_observations(value)
@@ -45,7 +51,7 @@ class ObservationRequestTests(TestCase):
             fixed_latitude=32.0,
         )
         cls.sensors = {}
-        timestamp = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+        timestamp = datetime(2026, 1, 1, 12, tzinfo=UTC)
         for name, units in (("pm2_5", "ug/m3"), ("air_temperature", "C")):
             observation = Obs_type.objects.create(standard_name=name)
             uom = Uom_type.objects.create(standard_name=units, display=units)

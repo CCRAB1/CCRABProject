@@ -4,8 +4,8 @@ from django.utils import timezone
 
 from projects_catalog.models import (
     HostingLocation,
-    Neighborhood,
     HostingLocationProductType,
+    Neighborhood,
     ProductCategory,
     ProductType,
     ProjectCatalogPage,

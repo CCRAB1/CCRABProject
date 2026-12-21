@@ -106,7 +106,7 @@ dev = [
     { name = "djangorestframework-stubs", specifier = ">=3.16.8" },
     { name = "nodeenv", specifier = "==1.10.0" },
     { name = "pre-commit", specifier = ">=4.5.1" },
-    { name = "ruff", specifier = ">=0.15.0" },
+    { name = "ruff", specifier = "==0.15.17" },
 ]
 
 [[package]]

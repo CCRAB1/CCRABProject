@@ -1,25 +1,17 @@
 import json
-from pathlib import Path
-import json
 import logging
+from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Prefetch
-from django.db.models import F
 
 from platforms_app.models import (
-    Organization,
-    Platform,
-    Sensor,
-    M_type,
-    M_scalar_type,
-    Obs_type,
-    Uom_type,
-    DataSource,
     PlatformSource,
     SourceObservationMap,
 )
+
 logger = logging.getLogger(__name__)
+
 
 class Command(BaseCommand):
     help = "Export PurpleAir Airflow config from database tables."
@@ -40,13 +32,10 @@ class Command(BaseCommand):
         output_path = Path(options["output"])
 
         try:
-            config = {
-                "organizations": {}
-            }
+            config = {"organizations": {}}
 
             observation_qs = (
-                SourceObservationMap.objects
-                .select_related(
+                SourceObservationMap.objects.select_related(
                     "sensor_id",
                     "sensor_id__m_type_id",
                     "sensor_id__m_type_id__m_scalar_type_id",
@@ -58,8 +47,7 @@ class Command(BaseCommand):
             )
 
             platform_sources = (
-                PlatformSource.objects
-                .select_related(
+                PlatformSource.objects.select_related(
                     "data_source_id",
                     "platform_id",
                     "platform_id__organization_id",
@@ -92,29 +80,30 @@ class Command(BaseCommand):
                     config["organizations"][current_org_id] = {}
 
                 config["organizations"][current_org_id] = {
-                        "short_name": organization.short_name,
-                        "long_name": organization.long_name,
-                        "platforms": []
-                    }
+                    "short_name": organization.short_name,
+                    "long_name": organization.long_name,
+                    "platforms": [],
+                }
 
                 observations = []
                 for obs_map in platform_source.observation_maps:
                     sensor = obs_map.sensor_id
                     scalar_type = sensor.m_type_id.m_scalar_type_id
 
-                    platforms = config["organizations"][current_org_id]["platforms"]
-                    #BUild the source obs/uom to database obs and uom. We add the sensor_id and
-                    #m_type_id to aid in saving the records so we don't have to do the lookups on
-                    #the data processing end.
-                    observations.append({
-                        "source_obs": obs_map.source_obs,
-                        "source_uom": obs_map.source_uom,
-                        "target_obs": scalar_type.obs_type_id.standard_name,
-                        "target_uom": scalar_type.uom_type_id.standard_name,
-                        "sensor_id": sensor.row_id,
-                        "m_type_id": sensor.m_type_id.row_id,
-                        "s_order": sensor.s_order,
-                    })
+                    # BUild the source obs/uom to database obs and uom. We add the sensor_id and
+                    # m_type_id to aid in saving the records so we don't have to do the lookups on
+                    # the data processing end.
+                    observations.append(
+                        {
+                            "source_obs": obs_map.source_obs,
+                            "source_uom": obs_map.source_uom,
+                            "target_obs": scalar_type.obs_type_id.standard_name,
+                            "target_uom": scalar_type.uom_type_id.standard_name,
+                            "sensor_id": sensor.row_id,
+                            "m_type_id": sensor.m_type_id.row_id,
+                            "s_order": sensor.s_order,
+                        }
+                    )
                     platform.append(observations)
 
             if options["dry_run"]:

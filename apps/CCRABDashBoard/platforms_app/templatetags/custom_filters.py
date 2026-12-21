@@ -1,8 +1,8 @@
-from django import template
-from django.utils import timezone
 from dateutil.parser import parse as date_parse
+from django import template
 
 register = template.Library()
+
 
 @register.filter
 def format_datetime(value, fmt="%Y-%m-%d %H:%M"):
@@ -14,7 +14,7 @@ def format_datetime(value, fmt="%Y-%m-%d %H:%M"):
     date_obj = date_parse(value)
 
     # Optional: ensure timezone-aware formatting
-    #if timezone.is_aware(date_obj):
+    # if timezone.is_aware(date_obj):
     #    value = timezone.localtime(value)
 
     return date_obj.strftime(fmt)

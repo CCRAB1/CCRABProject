@@ -4,8 +4,8 @@ from rest_framework_gis.serializers import GeoFeatureModelSerializer
 from .models import (
     HostingLocation,
     HostingLocationFile,
-    Neighborhood,
     HostingLocationProductType,
+    Neighborhood,
     ProductCategory,
     ProductType,
     ProjectCatalogPage,
@@ -126,7 +126,10 @@ class HostingLocationSerializer(serializers.ModelSerializer):
 
 class ProjectCatalogPageSerializer(serializers.ModelSerializer):
     neighborhoods = serializers.SlugRelatedField(
-        many=True, slug_field="name", queryset=Neighborhood.objects.all(), required=False,
+        many=True,
+        slug_field="name",
+        queryset=Neighborhood.objects.all(),
+        required=False,
     )
     project_leads = ProjectLeadSerializer(source="leads", many=True, read_only=True)
     partners = ProjectPartnerSerializer(many=True, read_only=True)
@@ -162,7 +165,9 @@ class ProjectCatalogPageSerializer(serializers.ModelSerializer):
 
 
 class ProjectCatalogPageGeoSerializer(GeoFeatureModelSerializer):
-    neighborhoods = serializers.SlugRelatedField(many=True, slug_field="name", read_only=True)
+    neighborhoods = serializers.SlugRelatedField(
+        many=True, slug_field="name", read_only=True
+    )
 
     class Meta:
         model = ProjectCatalogPage

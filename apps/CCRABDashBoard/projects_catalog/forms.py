@@ -1,30 +1,65 @@
 """Rich text editing restricted to the two catalog narrative fields."""
+
 import re
 
 import bleach
 from bleach.css_sanitizer import CSSSanitizer
 from django import forms
 from django.conf import settings
-from django.utils.html import escape
-from django.utils import timezone
 from django.core.validators import FileExtensionValidator
+from django.utils import timezone
+from django.utils.html import escape
 from django_summernote.widgets import SummernoteWidget
 
-from .models import ProjectCatalogPage, ProjectLead, ProjectPartner, ProjectPicture, HostingLocation, HostingLocationFile, ProductType
-
+from .models import (
+    HostingLocation,
+    HostingLocationFile,
+    ProductType,
+    ProjectCatalogPage,
+    ProjectLead,
+    ProjectPartner,
+    ProjectPicture,
+)
 
 RICH_TEXT_TAGS = [
-    "p", "br", "strong", "b", "em", "i", "u", "s", "ul", "ol", "li",
-    "a", "h2", "h3", "h4", "blockquote", "pre", "code", "table", "thead",
-    "tbody", "tr", "th", "td",
+    "p",
+    "br",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "u",
+    "s",
+    "ul",
+    "ol",
+    "li",
+    "a",
+    "h2",
+    "h3",
+    "h4",
+    "blockquote",
+    "pre",
+    "code",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
 ]
 
 
 def clean_rich_text(value):
-    return bleach.clean(value or "", tags=RICH_TEXT_TAGS,
-                        attributes={"*": ["style"], "a": ["href", "title"]},
-                        css_sanitizer=CSSSanitizer(allowed_css_properties=["text-align", "margin-left"]),
-                        protocols=["http", "https", "mailto"], strip=True)
+    return bleach.clean(
+        value or "",
+        tags=RICH_TEXT_TAGS,
+        attributes={"*": ["style"], "a": ["href", "title"]},
+        css_sanitizer=CSSSanitizer(
+            allowed_css_properties=["text-align", "margin-left"]
+        ),
+        protocols=["http", "https", "mailto"],
+        strip=True,
+    )
 
 
 def editor_html(value, bullets=False):
@@ -44,22 +79,37 @@ def editor_html(value, bullets=False):
 class ProjectCatalogEditorForm(forms.ModelForm):
     class Meta:
         model = ProjectCatalogPage
-        fields = ["project_description", "project_impact", "neighborhoods", "start_date", "end_date"]
+        fields = [
+            "project_description",
+            "project_impact",
+            "neighborhoods",
+            "start_date",
+            "end_date",
+        ]
         labels = {"project_description": "The Project", "project_impact": "The Impact"}
         widgets = {
             "project_description": SummernoteWidget(),
             "project_impact": SummernoteWidget(),
             "neighborhoods": forms.CheckboxSelectMultiple(),
-            "start_date": forms.DateTimeInput(format="%Y-%m-%d", attrs={"type": "date", "class": "input"}),
-            "end_date": forms.DateTimeInput(format="%Y-%m-%d", attrs={"type": "date", "class": "input"}),
+            "start_date": forms.DateTimeInput(
+                format="%Y-%m-%d", attrs={"type": "date", "class": "input"}
+            ),
+            "end_date": forms.DateTimeInput(
+                format="%Y-%m-%d", attrs={"type": "date", "class": "input"}
+            ),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.original_dates = {"start_date": self.instance.start_date, "end_date": self.instance.end_date}
+        self.original_dates = {
+            "start_date": self.instance.start_date,
+            "end_date": self.instance.end_date,
+        }
         if not self.is_bound:
             for name in ("project_description", "project_impact"):
-                self.initial[name] = editor_html(self.initial.get(name), name == "project_impact")
+                self.initial[name] = editor_html(
+                    self.initial.get(name), name == "project_impact"
+                )
 
     def clean(self):
         cleaned = super().clean()
@@ -67,7 +117,11 @@ class ProjectCatalogEditorForm(forms.ModelForm):
         for name, original in self.original_dates.items():
             value = cleaned.get(name)
             if value and original:
-                original_local = timezone.localtime(original) if timezone.is_aware(original) else original
+                original_local = (
+                    timezone.localtime(original)
+                    if timezone.is_aware(original)
+                    else original
+                )
                 if value.date() == original_local.date():
                     cleaned[name] = original
         start, end = cleaned.get("start_date"), cleaned.get("end_date")
@@ -99,23 +153,37 @@ class ProjectTeamFormSet(forms.BaseInlineFormSet):
 
 
 ProjectLeadFormSet = forms.inlineformset_factory(
-    ProjectCatalogPage, ProjectLead, form=ProjectTeamForm,
+    ProjectCatalogPage,
+    ProjectLead,
+    form=ProjectTeamForm,
     formset=ProjectTeamFormSet,
     fields=("name", "organization", "email", "url", "role"),
-    extra=0, can_delete=True,
+    extra=0,
+    can_delete=True,
 )
 ProjectPartnerFormSet = forms.inlineformset_factory(
-    ProjectCatalogPage, ProjectPartner, form=ProjectTeamForm,
+    ProjectCatalogPage,
+    ProjectPartner,
+    form=ProjectTeamForm,
     formset=ProjectTeamFormSet,
-    fields=("name", "url"), extra=0, can_delete=True,
+    fields=("name", "url"),
+    extra=0,
+    can_delete=True,
 )
 
 
 class ProjectPhotoUploadForm(forms.ModelForm):
     picture_path = forms.ImageField(
-        label="Choose photo", required=False,
-        validators=[FileExtensionValidator(allowed_extensions=["jpg", "jpeg", "png", "gif", "webp"])],
-        widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/gif,image/webp"}),
+        label="Choose photo",
+        required=False,
+        validators=[
+            FileExtensionValidator(
+                allowed_extensions=["jpg", "jpeg", "png", "gif", "webp"]
+            )
+        ],
+        widget=forms.FileInput(
+            attrs={"accept": "image/jpeg,image/png,image/gif,image/webp"}
+        ),
     )
 
     class Meta:
@@ -126,8 +194,14 @@ class ProjectPhotoUploadForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("name") and not cleaned.get("picture_path") and "picture_path" not in self.errors:
-            self.add_error("picture_path", "Choose a photo to upload with this caption.")
+        if (
+            cleaned.get("name")
+            and not cleaned.get("picture_path")
+            and "picture_path" not in self.errors
+        ):
+            self.add_error(
+                "picture_path", "Choose a photo to upload with this caption."
+            )
         return cleaned
 
 
@@ -142,7 +216,9 @@ class MultipleFileField(forms.FileField):
         if not isinstance(data, (list, tuple)):
             data = [data]
         if len(data) > settings.RESOURCE_FILES_PER_UPLOAD:
-            raise forms.ValidationError(f"Select at most {settings.RESOURCE_FILES_PER_UPLOAD} files at a time.")
+            raise forms.ValidationError(
+                f"Select at most {settings.RESOURCE_FILES_PER_UPLOAD} files at a time."
+            )
         cleaned = []
         for value in data:
             upload = super().clean(value, initial)
@@ -153,26 +229,47 @@ class MultipleFileField(forms.FileField):
 
 class HostingLocationForm(ProjectTeamForm):
     url = forms.URLField(required=False, label="External URL")
-    uploads = MultipleFileField(required=False, widget=MultipleFileInput, label="Upload files (public)", help_text="Up to 10 files, 20 MiB each. Combined form upload must be under 25 MiB.")
-    product_types = forms.ModelMultipleChoiceField(queryset=ProductType.objects.all(), required=False)
+    uploads = MultipleFileField(
+        required=False,
+        widget=MultipleFileInput,
+        label="Upload files (public)",
+        help_text="Up to 10 files, 20 MiB each. Combined form upload must be under 25 MiB.",
+    )
+    product_types = forms.ModelMultipleChoiceField(
+        queryset=ProductType.objects.all(), required=False
+    )
 
     class Meta:
         model = HostingLocation
-        fields = ("data_type", "data_summary", "url", "product_category", "product_types")
+        fields = (
+            "data_type",
+            "data_summary",
+            "url",
+            "product_category",
+            "product_types",
+        )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["data_summary"].widget = forms.Textarea(attrs={"class": "textarea", "rows": 3})
+        self.fields["data_summary"].widget = forms.Textarea(
+            attrs={"class": "textarea", "rows": 3}
+        )
 
     def save(self, commit=True):
         resource = super().save(commit=commit)
         if commit:
             for upload in self.cleaned_data.get("uploads", []):
-                HostingLocationFile.objects.create(hosting_location=resource, file=upload)
+                HostingLocationFile.objects.create(
+                    hosting_location=resource, file=upload
+                )
         return resource
 
 
 HostingLocationFormSet = forms.inlineformset_factory(
-    ProjectCatalogPage, HostingLocation, form=HostingLocationForm,
-    formset=ProjectTeamFormSet, extra=0, can_delete=True,
+    ProjectCatalogPage,
+    HostingLocation,
+    form=HostingLocationForm,
+    formset=ProjectTeamFormSet,
+    extra=0,
+    can_delete=True,
 )

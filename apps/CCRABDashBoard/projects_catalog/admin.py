@@ -1,5 +1,8 @@
 from django.contrib import admin
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
+from django.contrib.gis.admin import (
+    GISModelAdmin,  # requires GeoDjango; remove if not using
+)
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import redirect
@@ -7,14 +10,11 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from .forms import ProjectCatalogEditorForm
-
-from django.contrib.gis.admin import GISModelAdmin  # requires GeoDjango; remove if not using
-
 from .models import (
     HostingLocation,
     HostingLocationFile,
-    Neighborhood,
     HostingLocationProductType,
+    Neighborhood,
     ProductCategory,
     ProductType,
     ProjectCatalogPage,
@@ -62,7 +62,13 @@ class ProjectCatalogPageAdmin(GISModelAdmin):
         "keywords",
     )
     filter_horizontal = ("neighborhoods",)
-    list_filter = ("neighborhoods", "start_date", "end_date", "created_at", "updated_at")
+    list_filter = (
+        "neighborhoods",
+        "start_date",
+        "end_date",
+        "created_at",
+        "updated_at",
+    )
     date_hierarchy = "start_date"
     readonly_fields = ("created_at", "updated_at")
     prepopulated_fields = {"slug": ("project_name",)}
@@ -250,7 +256,10 @@ class ProjectCatalogPageEditorAdmin(admin.ModelAdmin):
     def page_editor(self, obj):
         return format_html(
             '<a href="{}">Open editor in project page layout</a>',
-            reverse("projects_catalog_detail_editor", kwargs={"code": obj.slug or str(obj.pk)}),
+            reverse(
+                "projects_catalog_detail_editor",
+                kwargs={"code": obj.slug or str(obj.pk)},
+            ),
         )
 
     def change_view(self, request, object_id, form_url="", extra_context=None):
