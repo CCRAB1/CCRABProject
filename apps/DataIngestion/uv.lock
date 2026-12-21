@@ -64,6 +64,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "djangorestframework-stubs" },
+    { name = "ruff" },
 ]
 
 [package.metadata]
@@ -87,7 +88,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "djangorestframework-stubs", specifier = ">=3.16.8" }]
+dev = [
+    { name = "djangorestframework-stubs", specifier = ">=3.16.8" },
+    { name = "ruff", specifier = ">=0.15.0,<0.16.0" },
+]
 
 [[package]]
 name = "alembic"
