@@ -431,7 +431,7 @@ def project_resource_detail_page(request, code, resource_slug):
             resource_product_types.append(product_type.name)
     resource_product_types.sort()
 
-    resource_about_paragraphs = _split_paragraphs(selected_resource.data_summary)
+    resource_about_paragraphs = _split_paragraphs(selected_resource.description)
     if not resource_about_paragraphs:
         fallback_bits = []
         if selected_resource.data_type:
@@ -459,7 +459,6 @@ def project_resource_detail_page(request, code, resource_slug):
             kwargs={"code": _project_code_for_url(project)},
         ),
         "resource_title": _resource_title(selected_resource),
-        "about_project_paragraphs": _split_paragraphs(project.project_description),
         "about_resource_paragraphs": resource_about_paragraphs,
         "resource_external_url": selected_resource.url,
         "resource_files": selected_resource.files.all(),
@@ -478,7 +477,6 @@ def project_resource_detail_page(request, code, resource_slug):
     }
     context["resource_payload"] = {
         "resource_title": context["resource_title"],
-        "about_project_paragraphs": context["about_project_paragraphs"],
         "about_resource_paragraphs": context["about_resource_paragraphs"],
         "resource_external_url": context["resource_external_url"],
         "resource_category": context["resource_category"],

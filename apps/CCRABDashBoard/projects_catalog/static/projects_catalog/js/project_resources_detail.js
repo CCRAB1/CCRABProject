@@ -5,7 +5,6 @@
 
       this.errorBox = document.getElementById("resource-error-box");
       this.resourceTitle = document.getElementById("resource-title");
-      this.aboutProjectContent = document.getElementById("about-project-content");
       this.aboutResourceContent = document.getElementById("about-resource-content");
 
       this.resourceCategory = document.getElementById("resource-category");
@@ -150,11 +149,6 @@
       this.setText(this.dom.resourceTitle, payload.resource_title);
       this.setText(this.dom.resourceCategory, payload.resource_category);
 
-      this.renderParagraphs(
-        this.dom.aboutProjectContent,
-        payload.about_project_paragraphs,
-        "Project details are not available.",
-      );
       this.renderParagraphs(
         this.dom.aboutResourceContent,
         payload.about_resource_paragraphs,

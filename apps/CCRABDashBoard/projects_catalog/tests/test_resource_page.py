@@ -26,6 +26,7 @@ class ProjectResourcePageTests(TestCase):
             self.project,
             data_type="Dataset",
             data_summary="Primary resource title.\n\nPrimary resource details.",
+            description="Resource description.\n\nMore resource information.",
             product_category=self.product_category,
             product_types=[self.product_type_air, self.product_type_data],
             url="https://example.com/primary-resource",
@@ -47,6 +48,13 @@ class ProjectResourcePageTests(TestCase):
         payload = response.context["resource_payload"]
         self.assertEqual(payload["resource_title"], "Primary resource title.")
         self.assertEqual(payload["resource_category"], "Data")
+        self.assertEqual(
+            payload["about_resource_paragraphs"],
+            ["Resource description.", "More resource information."],
+        )
+        self.assertNotIn("about_project_paragraphs", payload)
+        self.assertNotContains(response, "About the Project")
+        self.assertNotContains(response, "about-project-content")
 
     def test_resource_detail_page_resolves_by_resource_numeric_id(self):
         response = self.client.get(

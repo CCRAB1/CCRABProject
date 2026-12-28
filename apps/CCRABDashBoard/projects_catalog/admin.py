@@ -170,6 +170,7 @@ class HostingLocationAdmin(admin.ModelAdmin):
         "product_category",
         "data_type",
         "data_summary",
+        "description",
         "url",
         "created_at",
         "updated_at",
