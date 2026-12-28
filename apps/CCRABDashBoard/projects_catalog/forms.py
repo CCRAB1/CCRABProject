@@ -244,6 +244,7 @@ class HostingLocationForm(ProjectTeamForm):
         fields = (
             "data_type",
             "data_summary",
+            "description",
             "url",
             "product_category",
             "product_types",
@@ -253,6 +254,9 @@ class HostingLocationForm(ProjectTeamForm):
         super().__init__(*args, **kwargs)
         self.fields["data_summary"].widget = forms.Textarea(
             attrs={"class": "textarea", "rows": 3}
+        )
+        self.fields["description"].widget = forms.Textarea(
+            attrs={"class": "textarea", "rows": 5}
         )
 
     def save(self, commit=True):
