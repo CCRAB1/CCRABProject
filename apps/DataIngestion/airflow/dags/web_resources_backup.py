@@ -1,6 +1,6 @@
 import logging
 import os
-from datetime import datetime
+from datetime import datetime,timedelta
 from pathlib import Path
 
 import pendulum
@@ -75,7 +75,44 @@ def web_resources_backup():
         logger.info("Finished the resources_backup task")
         return str(zipped_file)
 
-    resources_backup_retval = resources_backup()
+    @task()
+    def cleanup_old_backups():
 
+        logger.info("Starting cleanup_old_backups.")
+
+        backup_dir = Path(
+            Variable.get("ARCHIVE_DIRECTORY", default="./")
+        ) / Path("web_resources_backups")
+
+        backup_files = backup_dir.glob("*.zip")
+        deleted_count = 0
+        for backup_file in backup_files:
+            logger.info(f"Checking age of file: {backup_file}")
+            if backup_file.is_file():
+                backup_age = backup_file.stat().st_mtime
+                time_delta = datetime.now() - timedelta(days=30)
+                if backup_age < time_delta.timestamp():
+                    backup_file.unlink()
+                    logger.info(f"Deleted old backup file: {backup_file}")
+                    deleted_count += 1
+
+        logger.info(f"Finished cleanup_old_backups, deleted: {deleted_count} files.")
+
+    @task(trigger_rule="all_success")
+    def notify_backup_success(ccrabdb_file: str):
+        notify_processing_success(
+            "web resources backup",
+            [
+                f"CCRAB web resources backup: {ccrabdb_file}",
+                "Old backup cleanup completed successfully.",
+            ],
+        )
+
+    resources_backup_retval = resources_backup()
+    cleanup_task = cleanup_old_backups()
+    notification = notify_backup_success(resources_backup_retval)
+
+    resources_backup_retval >> cleanup_task
+    cleanup_task >> notification
 
 web_resources_backup()
