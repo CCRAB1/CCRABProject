@@ -232,6 +232,7 @@ class HostingLocation(TimestampedModel):
     data_type = models.TextField(blank=True, null=True)
     slug = models.SlugField(max_length=255, unique=True, blank=True)
     data_summary = models.TextField(blank=True, null=True)
+    description = models.TextField(blank=True, null=True)
     url = models.TextField(blank=True, null=True)
     product_category = models.ForeignKey(
         ProductCategory,
