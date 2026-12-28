@@ -49,6 +49,7 @@ class MTypeSerializer(serializers.ModelSerializer):
 
 class SensorAnnotatedSerializer(serializers.ModelSerializer):
     obs_standard_name = serializers.CharField(read_only=True)
+    obs_display_name = serializers.CharField(read_only=True)
     obs_definition = serializers.CharField(read_only=True)
     info_url = serializers.CharField(read_only=True)
     uom_display = serializers.CharField(read_only=True)
@@ -63,6 +64,7 @@ class SensorAnnotatedSerializer(serializers.ModelSerializer):
             "s_order",
             "active",
             "obs_standard_name",
+            "obs_display_name",
             "obs_definition",
             "info_url",
             "uom_display",

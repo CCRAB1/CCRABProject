@@ -102,6 +102,7 @@ def _platform_sensor_queryset(include_display_overrides=False):
             obs_standard_name=F(
                 "m_type_id__m_scalar_type_id__obs_type_id__standard_name"
             ),
+            obs_display_name=F("m_type_id__m_scalar_type_id__obs_type_id__display"),
             obs_definition=F("m_type_id__m_scalar_type_id__obs_type_id__definition"),
             info_url=F("m_type_id__m_scalar_type_id__obs_type_id__info_url"),
             uom_display=F("m_type_id__m_scalar_type_id__uom_type_id__display"),
@@ -611,6 +612,9 @@ def platform_data_request(request):
                 observation_name=F(
                     "sensor_id__m_type_id__m_scalar_type_id__obs_type_id__standard_name"
                 ),
+                obs_display_name=F(
+                    "sensor_id__m_type_id__m_scalar_type_id__obs_type_id__display"
+                ),
                 uom_display=F(
                     "sensor_id__m_type_id__m_scalar_type_id__uom_type_id__display"
                 ),
@@ -627,6 +631,7 @@ def platform_data_request(request):
                 "m_lat",
                 "platform_handle",
                 "observation_name",
+                "obs_display_name",
                 "uom_display",
                 "uom_standard_name",
                 "s_order",
@@ -643,7 +648,7 @@ def platform_data_request(request):
                 if data_ts is None:
                     data_ts = TimeSeries(
                         identifier=ident,
-                        name=row["observation_name"],
+                        name=row["obs_display_name"] or row["observation_name"],
                         units=row["uom_display"] or row["uom_standard_name"],
                         data_type="NUMBER",
                     )

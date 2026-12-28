@@ -307,7 +307,7 @@ function registerAlpineComponents() {
           return {
             key: `${sensor.obsStandardName}-${sensor.order}`,
             active: sensor.active,
-            obsStandardName: sensor.obsStandardName,
+            observation: sensor.obsDisplayName || sensor.obsStandardName,
             sensorOrder: sensor.order,
             sensorLabel: sensor.channelLabel,
             units: sensor.uomDisplay || sensor.uomStandardName
@@ -359,6 +359,7 @@ function registerAlpineComponents() {
           }
           return {
             key: `${sensor.obsStandardName}-${sensor.order}`,
+            observation: sensor.obsDisplayName || sensor.obsStandardName,
             obsStandardName: sensor.obsStandardName,
             obsSOrder: sensor.order,
             obsSOrderLabel: this.formatSOrder(sensor.order),

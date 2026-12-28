@@ -255,7 +255,7 @@
                                            @click.stop
                                            @change="graphObservationClicked(obs_row.obsStandardName, obs_row.obsSOrder)">
                                 </label>
-                                <span x-text="obs_row.obsStandardName"></span>
+                                <span x-text="obs_row.observation"></span>
                                 <span x-text="obs_row.obsSOrderLabel"></span>
                                 <span class="platform-date-range-info ml-2"
                                      @click.outside="if (observationInfoOpen === obs_row.key) observationInfoOpen = null"
@@ -312,7 +312,7 @@
                         <template x-for="obs_row in platformInfoTableRows" :key="obs_row.key">
                             <template x-if="obs_row.active == 1">
                                 <tr>
-                                    <td><strong x-text="obs_row.obsStandardName"></strong> <strong x-text="obs_row.sensorLabel"></strong></td>
+                                    <td><strong x-text="obs_row.observation"></strong> <strong x-text="obs_row.sensorLabel"></strong></td>
                                     <td><strong x-text="obs_row.units"></strong></td>
                                     <td><input type="checkbox" :checked="initialObservationDisplayState(obs_row.obsStandardName, obs_row.sensorOrder)" @change="observationCheckClicked($event.target.checked, obs_row.obsStandardName, obs_row.sensorOrder)"></td>
                                 </tr>

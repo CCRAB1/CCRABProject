@@ -158,6 +158,7 @@ export class PlatformInfo {
         : PlatformInfo.parseBoolean(source.display),
       channelLabel: order === 1 ? "A" : "B",
       obsStandardName: source.obs_standard_name || "",
+      obsDisplayName: source.obs_display_name || "",
       obsDefinition: source.obs_definition || "",
       obsInfoUrl: source.info_url || "",
       uomDisplay: source.uom_display || "",
