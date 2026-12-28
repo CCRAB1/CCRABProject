@@ -66,9 +66,9 @@ def web_resources_backup():
             )
             zipped_file = directory_to_backup_to / file_name
             zip_directory_relative(directory_to_archive, zipped_file, False)
-            notify_processing_success(
-                "resources_backup", ["Web Resources Backup", str(zipped_file)]
-            )
+            #notify_processing_success(
+            #    "resources_backup", ["Web Resources Backup", str(zipped_file)]
+            #)
             logger.info(f"Finished archiving files in {directory_to_archive}")
         except Exception as e:
             raise e
@@ -99,11 +99,11 @@ def web_resources_backup():
         logger.info(f"Finished cleanup_old_backups, deleted: {deleted_count} files.")
 
     @task(trigger_rule="all_success")
-    def notify_backup_success(ccrabdb_file: str):
+    def notify_backup_success(web_resources_backup_file: str):
         notify_processing_success(
             "web resources backup",
             [
-                f"CCRAB web resources backup: {ccrabdb_file}",
+                f"CCRAB web resources backup: {web_resources_backup_file}",
                 "Old backup cleanup completed successfully.",
             ],
         )
