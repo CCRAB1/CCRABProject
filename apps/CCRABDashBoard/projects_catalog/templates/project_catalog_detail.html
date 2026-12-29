@@ -63,6 +63,19 @@
                                             <div class="mb-4">
                                                 <div class="rich-text"
                                                      x-html="richText(item.data_summary || item.data_type || 'Project resource')"></div>
+                                                <div class="buttons mt-3">
+                                                    <a x-show="safeUrl(item.url)" :href="safeUrl(item.url)"
+                                                       class="button is-link is-light" target="_blank" rel="noopener noreferrer">Open Resource URL</a>
+                                                    <template x-if="!safeUrl(item.url)">
+                                                        <div class="buttons">
+                                                            <template x-for="file in (item.files || [])" :key="file.url">
+                                                                <a x-show="safeUrl(file.url)" :href="safeUrl(file.url)"
+                                                                   :download="file.name" :title="file.name"
+                                                                   class="button is-link is-light">Download Resource</a>
+                                                            </template>
+                                                        </div>
+                                                    </template>
+                                                </div>
                                                 <a x-show="safeUrl(item.resource_detail_url || item.url)"
                                                    :href="safeUrl(item.resource_detail_url || item.url)">View
                                                     resource</a>

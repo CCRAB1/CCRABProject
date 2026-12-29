@@ -324,12 +324,22 @@ def _hosting_location_payload(location, project):
     for product_type in location.product_types.all():
         product_type_ids.append(product_type.id)
 
+    files = []
+    for attachment in location.files.all():
+        files.append(
+            {
+                "url": attachment.file.url,
+                "name": attachment.original_name,
+            }
+        )
+
     payload = {
         "id": location.id,
         "project_id": location.project_id,
         "data_type": location.data_type,
         "data_summary": location.data_summary,
         "url": location.url,
+        "files": files,
         "resource_detail_url": reverse(
             "project-resource-detail",
             kwargs={

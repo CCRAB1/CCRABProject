@@ -26,7 +26,7 @@ const root = path.resolve(__dirname, '../../..');
       }
       if (pathname.startsWith('/data/projects/example/')) {
         const products = pathname.endsWith('/products/');
-        return route.fulfill({ status: (products ? failProducts : failProject) ? 500 : 200, json: products ? { categories: { Data: [{ id: 1, data_summary: '<p>A <em>dataset</em></p>', resource_detail_url: '/resource/1/' }] } } : {
+        return route.fulfill({ status: (products ? failProducts : failProject) ? 500 : 200, json: products ? { categories: { Data: [{ id: 1, data_summary: '<p>A <em>dataset</em></p>', resource_detail_url: '/resource/1/', url: 'https://example.com/dataset' }, {id: 2, data_summary: 'Downloadable data', resource_detail_url: '/resource/2/', files: [{url: '/media/data.csv', name: 'data.csv'}] }, {id: 3, data_summary: 'Details only', resource_detail_url: '/resource/3/' }] } } : {
           project_name: 'Example project', project_description: description, project_impact: '- First impact\n- Second impact',
           start_date: '2026-11-01', project_url: 'javascript:alert(1)', project_leads: [{ id: 1, name: lead, organization: "Research Group", email: "lead@example.com", url: "javascript:alert(1)", role: "Investigator" }, { id: 2, name: "Second Lead", url: "https://example.com/lead" }], partners, pictures: [], keywords: 'air,water', hosting_locations: [],
         } });
@@ -52,6 +52,14 @@ const root = path.resolve(__dirname, '../../..');
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow at ${width}`);
     }
+    const openResource = page.getByRole('link', { name: 'Open Resource URL', exact: true });
+    assert.equal(await openResource.count(), 1);
+    assert.equal(await openResource.getAttribute('href'), 'https://example.com/dataset');
+    const downloadResource = page.getByRole('link', { name: 'Download Resource', exact: true });
+    assert.equal(await downloadResource.count(), 1);
+    assert.equal(await downloadResource.getAttribute('href'), '/media/data.csv');
+    assert.equal(await downloadResource.getAttribute('download'), 'data.csv');
+    assert.equal(await page.getByRole('link', { name: 'View resource', exact: true }).count(), 3);
     failProducts = true;
     await page.reload();
     await page.getByText('Unable to load project products. Please try again.').waitFor();
